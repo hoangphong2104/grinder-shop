@@ -26,7 +26,8 @@ begin
               where pubname = 'supabase_realtime' and schemaname = 'public'
                 and tablename in ('models','variants','sellers','lots','lot_lines','units','intermediary_txns',
                                   'customers','orders','order_lines','payments','settings','stock_movements',
-                                  'ai_scan_log','notes','cash_entries','warehouses','coffee_bar')
+                                  'ai_scan_log','notes','cash_entries','warehouses','coffee_bar',
+                                  'coffee_bags','bar_grinders','grind_settings')
     loop
       execute format('alter publication supabase_realtime drop table %I.%I', r.schemaname, r.tablename);
     end loop;
@@ -62,6 +63,9 @@ drop table if exists public.settings          cascade;
 drop table if exists public.ai_scan_log       cascade;
 drop table if exists public.note_revisions    cascade;   -- v2 (CR-007)
 drop table if exists public.warehouses        cascade;   -- v2 (CR-008)
+drop table if exists public.grind_settings    cascade;   -- v2 (CR-015)
+drop table if exists public.bar_grinders      cascade;   -- v2 (CR-015)
+drop table if exists public.coffee_bags       cascade;   -- v2 (CR-015)
 drop table if exists public.coffee_bar        cascade;   -- v2 (CR-014)
 drop table if exists public.notes             cascade;   -- v2 (CR-002)
 drop table if exists private.unit_code_retired cascade;  -- v2

@@ -55,6 +55,12 @@ export interface CoffeeBarRow {
   dose_g: number; yield_g: number; time_s: number; temp_c: number; grinder: string | null; grind_setting: string | null; note: string | null
   shots_per_day: number; rest_days: number; peak_days: number; updated_at: string; version: number
 }
+/** CR-015 (013_coffee_log.sql) gói cà phê đã mua - mua bao lâu, mở / hết. */
+export interface CoffeeBagRow extends Row { bean_name: string; roaster: string | null; roast_date: string | null; bought_at: string; bag_g: number | null; price_vnd: number | null; opened_at: string | null; finished_at: string | null; note: string | null }
+/** CR-015 cối dùng ở quầy: unit_id = cối trong kho lấy ra dùng tạm (null = cối riêng); ended_at = ngày trả về kho / thôi dùng. */
+export interface BarGrinderRow extends Row { unit_id: string | null; name: string; started_at: string; ended_at: string | null; note: string | null }
+/** CR-015 mức xay: số click / vòng của 1 cối cho 1 gói (bag_id) hoặc loại cà ghi tay (bean_name), kèm cách pha. */
+export interface GrindSettingRow extends Row { grinder_id: string; bag_id: string | null; bean_name: string | null; setting: string; brew: string | null; note: string | null }
 /** CR-014 kindle_app_state() */
 export interface KindleState { configured: boolean; mode: 'thuong' | 'ban_hang'; monthly_profit_target_vnd: number | null; updated_at: string | null }
 export type NoteColor = 'default' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
@@ -110,6 +116,8 @@ export interface DbData {
   warehouses?: WarehouseRow[]
   /** CR-014 Quầy cà phê (null = chưa nhập) */
   coffeeBar?: CoffeeBarRow | null
+  /** CR-015 nhật ký quầy: gói cà phê, cối dùng ở quầy, mức xay */
+  coffeeBags?: CoffeeBagRow[]; barGrinders?: BarGrinderRow[]; grindSettings?: GrindSettingRow[]
   /** Mã hiển thị L-001 / D-001 theo thứ tự tạo (DB không có cột mã). */
   lotCode: Record<string, string>; orderCode: Record<string, string>
 }

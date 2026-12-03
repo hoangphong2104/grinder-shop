@@ -202,6 +202,9 @@ export const Profit = ({ n, est, full, prefix }: { n: number | null | undefined;
 
 /** Dòng 1 chiếc (research §2.4): mã + model … giá bán · chip + tuổi tồn … nhập (đã bán: lãi). */
 /** Dòng chiếc: số chính = giá nhập (CR-011); dòng 2 phải: lãi (đã bán) / giá chốt (khách đặt). */
+/** CR-015: cối trong kho đang dùng tạm ở quầy cà phê. */
+export const atBar = (d: DbData, unitId: string) => (d.barGrinders ?? []).some((g) => g.unit_id === unitId && !g.ended_at)
+
 export function UnitRow({ d, u, right2, sub }: { d: DbData; u: UnitViewRow; right2?: ReactNode; sub?: ReactNode }) {
   const holder = holderCode(d, u)
   const age = u.status === 'incoming'
@@ -214,7 +217,7 @@ export function UnitRow({ d, u, right2, sub }: { d: DbData; u: UnitViewRow; righ
     <Row2 to={`/kho/${u.unit_id}`}
       a={<span className="tx"><b>{u.model_name}</b></span>}
       b={tr(u.cost_vnd)}
-      c={<><UnitChipShort u={u} holder={holder} />{cond}<Tx>{sub ?? age}</Tx></>}
+      c={<><UnitChipShort u={u} holder={holder} />{cond}{atBar(d, u.unit_id) && <span className="pill way">Ở quầy</span>}<Tx>{sub ?? age}</Tx></>}
       d={right2 ?? (u.status === 'sold' ? <Profit n={p.value} prefix="lãi " /> : u.order_unit_price_vnd != null ? <>chốt {tr(u.order_unit_price_vnd)}</> : null)} />
   )
 }

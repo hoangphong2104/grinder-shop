@@ -19,7 +19,7 @@ import {
 import type {
   BalanceRow, CashBalanceRow, CashEntryRow, CashKindDb, CashMonthlyRow, CustomerRow, DbData, LotRow, LotStatusDb, LotSummaryRow, ModelRow, ModelStockRow, NoteRow, OrderLineRow,
   OrderRow, OrderStatusDb, OrderSummaryRow, PaymentMethodDb, PaymentRow, SellerRow, SettingsRow, ShipPayerDb, SuggestionsRow, TxnRow,
-  UnitConditionDb, UnitRow, UnitViewRow, WarehouseRow,
+  UnitConditionDb, UnitRow, UnitViewRow, WarehouseRow, CoffeeBagRow, BarGrinderRow, GrindSettingRow,
 } from './types.ts'
 
 const UID = 'demo-user'
@@ -480,6 +480,23 @@ export function buildDemoData(): DbData {
     { name: 'Kho Lumi', phone: '0987 654 321', address: '45 Lê Lợi, Q.1, TP.HCM', note: null },
   ].map((w, i) => ({ ...base(`demo-w-${i + 1}`, ago(40 - i)), ...w }))
 
+  // CR-015 nhật ký quầy mẫu: 3 gói cà phê, 1 cối kho dùng tạm + 1 cối riêng, mức xay
+  const coffeeBags: CoffeeBagRow[] = [
+    { bean_name: 'Ethiopia Guji', roaster: 'Lumi', roast_date: ago(14), bought_at: ago(10), bag_g: 250, price_vnd: 320000, opened_at: ago(3), finished_at: null, note: null },
+    { bean_name: 'Colombia Huila', roaster: 'The Workshop', roast_date: ago(5), bought_at: ago(2), bag_g: 200, price_vnd: 280000, opened_at: null, finished_at: null, note: 'Để nghỉ hạt' },
+    { bean_name: 'Cầu Đất Arabica', roaster: 'Lumi', roast_date: ago(40), bought_at: ago(35), bag_g: 500, price_vnd: 390000, opened_at: ago(30), finished_at: ago(6), note: null },
+  ].map((b, i) => ({ ...base(`demo-bag-${i + 1}`, b.bought_at), ...b }))
+  const barUnit = unitView.find((u) => u.status === 'in_stock' && u.code_prefix === 'KU')
+  const barGrinders: BarGrinderRow[] = [
+    ...(barUnit ? [{ unit_id: barUnit.unit_id, name: `${barUnit.code} ${barUnit.model_name}`, started_at: ago(12), ended_at: null, note: 'Lấy ra pha thử cho khách' }] : []),
+    { unit_id: null, name: 'Comandante C40 (của shop)', started_at: ago(90), ended_at: null, note: null },
+  ].map((g, i) => ({ ...base(`demo-bg-${i + 1}`, g.started_at), ...g }))
+  const grindSettings: GrindSettingRow[] = barGrinders.length ? [
+    { grinder_id: barGrinders[0].id, bag_id: coffeeBags[0].id, bean_name: null, setting: '3.2 vòng', brew: 'Espresso', note: '18g → 36g, 28s' },
+    { grinder_id: barGrinders[0].id, bag_id: coffeeBags[2].id, bean_name: null, setting: '3.4 vòng', brew: 'Espresso', note: null },
+    { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Cà rang mộc Đà Lạt', setting: '24 click', brew: 'Pour over', note: 'V60, 15g / 250ml' },
+  ].map((x, i) => ({ ...base(`demo-gs-${i + 1}`, ago(5 - i)), ...x })) : []
+
   units.sort((a, b) => a.code.localeCompare(b.code))
   unitView.sort((a, b) => a.code.localeCompare(b.code))
   payments.sort((a, b) => a.paid_at.localeCompare(b.paid_at) || a.created_at.localeCompare(b.created_at))
@@ -487,6 +504,6 @@ export function buildDemoData(): DbData {
   return {
     models, units, sellers, lots, txns, customers, orders, orderLines, payments, settings, notes,
     unitView, modelStock, lotSummary, orderSummary, balance, suggestions, lotCode, orderCode,
-    cashEntries, cashBalance: cashBal, cashMonthly, warehouses,
+    cashEntries, cashBalance: cashBal, cashMonthly, warehouses, coffeeBags, barGrinders, grindSettings,
   }
 }

@@ -7,7 +7,7 @@ import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Gpic, Icon } from '../ui/icons.tsx'
 import { CONDITION_LABEL, CONDITION_ORDER, ConditionChip, ORDER_LABEL, UnitChip } from '../ui/status.tsx'
 import { cny, dmy, parseNum, pct, vnd } from '../ui/format.ts'
-import { CostCell, Profit, OrderRow, agingCls, daysSince, holderCode, thresholds, unitProfit } from './overview/common.tsx'
+import { CostCell, Profit, OrderRow, agingCls, atBar, daysSince, holderCode, thresholds, unitProfit } from './overview/common.tsx'
 import { roundVnd } from '../domain/index.ts'
 import { isOpen, LOT_SHORT, nextStatus, revertLabel } from './lots/common.tsx'
 import { useLotFlow } from './lots/LotFlow.tsx'
@@ -87,6 +87,7 @@ function UnitView({ u }: { u: UnitViewRow }) {
             <div className="muted small">{u.model_name}{u.serial_no ? `, seri ${u.serial_no}` : ''}</div>
             <div className="row" style={{ marginTop: 6, justifyContent: 'center' }}>
               <UnitChip s={u.status} holder={holder} lot={u.lot_status} order={u.holding_order_status} /><ConditionChip c={u.condition ?? 'new'} />
+              {atBar(d, u.unit_id) && <Link className="pill way" to="/quaycafe" style={{ textDecoration: 'none' }}>Đang dùng ở quầy</Link>}
               {ls?.is_lot_late && <span className="pill bad">Về trễ</span>}
             </div>
             {order && (

@@ -12,6 +12,7 @@ import { dmy, parseNum, todayVn, vnd } from '../ui/format.ts'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
 import { Shell } from '../ui/Shell.tsx'
 import { CONFLICT_MSG, useDesk, writeError } from './overview/common.tsx'
+import { CoffeeLog } from './coffee/CoffeeLog.tsx'
 import '../styles/orders.css'
 
 type Form = Record<'bean_name' | 'roaster' | 'roast_date' | 'bag_g' | 'opened_at' | 'dose_g' | 'yield_g' | 'time_s' | 'temp_c'
@@ -172,6 +173,8 @@ export default function CoffeeBar() {
           </div>
           <p className="hint">“Còn ~x shot” là ước tính: túi − số ngày đã mở × shot/ngày × liều. Mở túi mới thì bấm “Mở túi mới hôm nay”.</p>
         </details>
+
+        <CoffeeLog />
 
         <KindleSection />
       </div>
