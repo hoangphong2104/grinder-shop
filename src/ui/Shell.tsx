@@ -5,13 +5,14 @@ import { useData, useStore } from '../data/store.tsx'
 import { Brandmark, Icon } from './icons.tsx'
 import { Sheet } from './feedback.tsx'
 
-export type Section = 'home' | 'kho' | 'don' | 'ghichu' | 'congno' | 'khach' | 'dbkho' | 'danhmuc' | 'caidat' | ''
+export type Section = 'home' | 'kho' | 'don' | 'ghichu' | 'congno' | 'khach' | 'dbkho' | 'danhmuc' | 'caidat' | 'quaycafe' | ''
 // CR-006: Lô nhập gộp vào Kho (/kho?tt=tq) → tab đáy điện thoại: Tổng quan, Kho, +, Đơn bán, Ghi chú, Sổ quỹ.
 export const NAV: [string, string, Section, string][] = [
   ['/', 'Tổng quan', 'home', 'home'], ['/kho', 'Kho', 'kho', 'box'], ['/don', 'Đơn bán', 'don', 'receipt'], ['/ghichu', 'Ghi chú', 'ghichu', 'note'],
   ['/congno', 'Sổ quỹ', 'congno', 'wallet'],
   ['/khach', 'Khách', 'khach', 'user'], ['/danhbakho', 'Danh bạ kho', 'dbkho', 'store'],
   ['/danhmuc', 'Model', 'danhmuc', 'tag'], ['/caidat', 'Cài đặt', 'caidat', 'gear'],
+  ['/quaycafe', 'Quầy cà phê', 'quaycafe', 'cup'],   // CR-014: hạt đang dùng + công thức + Kindle
 ]
 
 /** CR-005 ý 3: quay lại = về đúng màn trước (lịch sử trong app); mở thẳng link (không có lịch sử) thì về màn cha. */
@@ -46,6 +47,7 @@ export function Shell({ section, title, back, actions, savebar, children }: {
           <span key={n[0]} style={{ display: 'contents' }}>
             {i === 4 && <div className="grp-t">Tiền</div>}
             {i === 5 && <div className="grp-t">Danh mục</div>}
+            {i === 9 && <div className="grp-t">Quầy</div>}
             <Link to={n[0]} aria-current={n[2] === section ? 'page' : undefined}><Icon name={n[3]} />{n[1]}{cnt[n[2]] ? <span className="n">{cnt[n[2]]}</span> : null}</Link>
           </span>
         ))}

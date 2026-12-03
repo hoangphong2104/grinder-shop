@@ -49,6 +49,14 @@ export interface OrderLineRow extends Row { order_id: string; line_no: number; u
 export interface PaymentRow extends Row { order_id: string; paid_at: string; kind: PaymentKindDb; amount_vnd: number; note: string | null; /** CR-004, ghi trực tiếp được */ method: PaymentMethodDb }
 /** CR-008 (007_warehouses.sql) danh bạ kho - client ghi trực tiếp (name, phone, address, note). */
 export interface WarehouseRow extends Row { name: string; phone: string | null; address: string | null; note: string | null }
+/** CR-014 (012_kindle.sql) Quầy cà phê - 1 dòng / user, client ghi trực tiếp; Kindle đọc qua kindle_snapshot. */
+export interface CoffeeBarRow {
+  user_id: string; bean_name: string | null; roaster: string | null; roast_date: string | null; bag_g: number | null; opened_at: string | null
+  dose_g: number; yield_g: number; time_s: number; temp_c: number; grinder: string | null; grind_setting: string | null; note: string | null
+  shots_per_day: number; rest_days: number; peak_days: number; updated_at: string; version: number
+}
+/** CR-014 kindle_app_state() */
+export interface KindleState { configured: boolean; mode: 'thuong' | 'ban_hang'; monthly_profit_target_vnd: number | null; updated_at: string | null }
 export type NoteColor = 'default' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
 export interface NoteRow { id: string; user_id: string; body: string; is_pinned: boolean; created_at: string; updated_at: string; version: number ; /** 004: màu thẻ */ color: NoteColor }
 export interface SettingsRow { user_id: string; ai_scan_enabled: boolean; ai_scan_monthly_cap: number; ai_confidence_threshold: number; default_ship_fee_payer: ShipPayerDb; /** CR-003 phí mua hộ mặc định % cho lô mới */ default_buying_fee_pct: number
@@ -100,6 +108,8 @@ export interface DbData {
   cashEntries?: CashEntryRow[]; cashBalance?: CashBalanceRow; cashMonthly?: CashMonthlyRow[]
   /** CR-008 danh bạ kho */
   warehouses?: WarehouseRow[]
+  /** CR-014 Quầy cà phê (null = chưa nhập) */
+  coffeeBar?: CoffeeBarRow | null
   /** Mã hiển thị L-001 / D-001 theo thứ tự tạo (DB không có cột mã). */
   lotCode: Record<string, string>; orderCode: Record<string, string>
 }

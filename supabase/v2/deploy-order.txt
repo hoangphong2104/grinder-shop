@@ -11,3 +11,4 @@
 009_revert.sql
 010_order_fee.sql
 011_cn_ship_flag.sql
+012_kindle.sql

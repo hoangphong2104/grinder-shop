@@ -16,6 +16,7 @@ export default function MoreMenu() {
     '/danhbakho': ['Địa chỉ, SĐT các kho', `${(d.warehouses ?? []).length}`],
     '/danhmuc': ['Tiền tố mã, giá mặc định, ngưỡng sắp hết', `${d.models.filter((m) => m.is_active).length}`],
     '/caidat': ['Giao diện, AI, ngưỡng ngày, STK, xuất Excel', null],
+    '/quaycafe': [d.coffeeBar?.bean_name ? `${d.coffeeBar.bean_name} · Kindle` : 'Hạt đang dùng, công thức, Kindle', null],
   }
   return (
     <Shell section="" title="Menu">

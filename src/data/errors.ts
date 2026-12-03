@@ -50,6 +50,8 @@ const MSG: Record<string, string> = {
   IMAGE_NOT_FOUND: 'Không tìm thấy ảnh đã tải lên - chọn lại ảnh.',
   PAYLOAD_TOO_LARGE: 'Ảnh hoặc đoạn chữ quá lớn (ảnh tối đa 5 MB).',
   FORBIDDEN: 'Tài khoản này không được dùng AI quét.',
+  KINDLE_NOT_CONFIGURED: 'Chưa tạo token Kindle - bấm "Tạo token" trước.',
+  INVALID_TOKEN: 'Token Kindle không đúng hoặc đã đổi.',
 }
 export function errorMessage(e: unknown): string {
   const raw = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e)
