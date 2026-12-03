@@ -16,6 +16,7 @@ import Catalog from '../screens/Catalog.tsx'
 import Settings from '../screens/Settings.tsx'
 import MoreMenu from '../screens/MoreMenu.tsx'
 import Notes from '../screens/Notes.tsx'
+import CoffeeBar from '../screens/CoffeeBar.tsx'
 
 export default function App() {
   const { session, data, loading, error, reload } = useStore()
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="/danhmuc" element={<Catalog />} />
           <Route path="/caidat" element={<Settings />} />
           <Route path="/ghichu" element={<Notes />} />
+          <Route path="/quaycafe" element={<CoffeeBar />} />
           <Route path="/them" element={<MoreMenu />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
