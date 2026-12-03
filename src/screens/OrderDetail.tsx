@@ -274,7 +274,20 @@ function OrderDetailView({ id }: { id: string }) {
         <ShipSheet onClose={close} busy={busy} tracking={o.tracking_no ?? ''} codFee={o.fee_vnd > 0 ? 0 : d.settings?.default_cod_fee_vnd ?? 0}
           shortText={notIn.length ? notInText : ''} codes={codesAll} due={Math.max(due, 0)}
           onOk={(tracking, date, cod) => run(() => rpc('ship_order', { p_order_id: o.id, p_tracking_no: tracking || null, p_shipped_at: date || null, p_expected_version: o.version, p_cod_amount_vnd: cod }),
-            `${code}, Vận chuyển tới khách${cod > 0 ? `, COD ${tr(cod)}` : ''}${profit.value != null ? `, lãi ${profitStr(profit.value, false, true)}` : ''}`)} />
+            `${code}, Vận chuyển tới khách${cod > 0 ? `, COD ${tr(cod)}` : ''}${profit.value != null ? `, lãi ${profitStr(profit.value, false, true)}` : ''}`)}
+          onDirect={(date, collect) => run(async () => {
+            // Giao tận tay = gửi (không mã vận đơn, không COD) + ghi thu nốt (nếu chọn) + Đã giao luôn
+            await rpc('ship_order', { p_order_id: o.id, p_tracking_no: null, p_shipped_at: date || null, p_expected_version: o.version, p_cod_amount_vnd: 0 })
+            const left = Math.max(due, 0)
+            if (collect && left > 0) {
+              const { error } = await supabase.from('payments').insert({ order_id: o.id, paid_at: date, kind: 'payment', method: collect, amount_vnd: left, note: 'Thu khi giao tận tay' })
+              if (error) throw new Error(errorMessage(error))
+            }
+            if (!collect && left > 0) { await reload(); return }
+            const { data: fresh, error: e2 } = await supabase.from('orders').select('version').eq('id', o.id).single()
+            if (e2 || !fresh) throw new Error(errorMessage(e2 ?? 'ORDER_NOT_FOUND'))
+            await rpc('complete_order', { p_order_id: o.id, p_force: false, p_expected_version: fresh.version })
+          }, !collect && due > 0 ? `${code}: đã giao tận tay, khách còn nợ ${tr(due)}` : `${code}: đã giao tận tay${profit.value != null ? `, lãi ${profitStr(profit.value, false, true)}` : ''}`)} />
       )}
       {sheet === 'cod' && (
         <CodSheet onClose={close} busy={busy} cod={o.cod_amount_vnd} received={s.cod_received_vnd} due={Math.max(due, 0)} version={o.version}
@@ -379,10 +392,13 @@ function OrderDetailView({ id }: { id: string }) {
   )
 }
 
-function ShipSheet({ onClose, onOk, busy, tracking, shortText, codes, due, codFee }: {
+function ShipSheet({ onClose, onOk, onDirect, busy, tracking, shortText, codes, due, codFee }: {
   onClose: () => void; onOk: (tracking: string, date: string, cod: number) => void; busy: boolean; tracking: string; shortText: string; codes: string; due: number
+  /** Giao tận tay - collect = cách thu nốt tiền khi giao (null = chưa thu). */ onDirect: (date: string, collect: 'cash' | 'transfer' | null) => void
   /** CR-011 phí rút tiền COD mặc định sẽ tự điền khi có COD (0 = không / đơn đã có phí) */ codFee: number
 }) {
+  const [direct, setDirect] = useState(false)
+  const [collect, setCollect] = useState<'cash' | 'transfer' | null>(due > 0 ? 'cash' : null)
   const [tk, setTk] = useState(tracking)
   const [date, setDate] = useState(todayVn())
   // DON-S1: mặc định COD = số còn phải thu (khách trả nốt khi nhận hàng); 0 / trống = không thu COD.
@@ -390,15 +406,39 @@ function ShipSheet({ onClose, onOk, busy, tracking, shortText, codes, due, codFe
   const [err, setErr] = useState<string | null>(null)
   const codN = money0(cod)
   const submit = () => {
+    if (direct) { onDirect(date, due > 0 ? collect : null); return }
     if (codN == null) { setErr('Tiền COD là số đồng ≥ 0 (để trống nếu không thu COD).'); return }
     setErr(null)
     onOk(tk.trim(), date, codN)
   }
   return (
-    <Sheet title="Gửi hàng" onClose={onClose}
-      footer={<button className="btn btn-primary btn-block" disabled={busy || !!shortText || !date} onClick={submit}>{busy ? 'Đang lưu…' : 'Xác nhận đã gửi'}</button>}>
+    <Sheet title={direct ? 'Giao tận tay' : 'Gửi hàng'} onClose={onClose}
+      footer={<button className="btn btn-primary btn-block" disabled={busy || !!shortText || !date} onClick={submit}>{busy ? 'Đang lưu…' : direct ? 'Xác nhận đã giao' : 'Xác nhận đã gửi'}</button>}>
       {shortText && <div className="warn-box"><span>Còn chiếc chưa về kho - chưa gửi được: {shortText}.</span></div>}
-      <label className="f" htmlFor="sh-tracking">Mã vận đơn<input className="input" id="sh-tracking" value={tk} onChange={(e) => setTk(e.target.value)} placeholder="VD: GHTK 1234" maxLength={100} /></label>
+      <div className="seg" role="group" aria-label="Cách giao">
+        <button type="button" id="sh-mode-ship" aria-pressed={!direct} onClick={() => setDirect(false)}>Gửi vận chuyển</button>
+        <button type="button" id="sh-mode-direct" aria-pressed={direct} onClick={() => setDirect(true)}>Giao tận tay</button>
+      </div>
+      {direct ? (
+        <>
+          {due > 0 ? (
+            <div className="f" role="radiogroup" aria-label="Thu tiền khi giao">
+              <span className="muted small" style={{ fontWeight: 500 }}>Khách còn phải trả {vnd(due)}</span>
+              <div className="chips" style={{ marginTop: 5, flexWrap: 'wrap' }}>
+                <button type="button" className="chip" role="radio" aria-checked={collect === 'cash'} aria-pressed={collect === 'cash'} onClick={() => setCollect('cash')}>Thu tiền mặt</button>
+                <button type="button" className="chip" role="radio" aria-checked={collect === 'transfer'} aria-pressed={collect === 'transfer'} onClick={() => setCollect('transfer')}>Khách chuyển khoản</button>
+                <button type="button" className="chip" role="radio" aria-checked={collect === null} aria-pressed={collect === null} onClick={() => setCollect(null)}>Chưa thu</button>
+              </div>
+            </div>
+          ) : <p className="hint">Khách đã trả đủ.</p>}
+          <label className="f" htmlFor="sh-date2">Ngày giao<input className="input" id="sh-date2" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <p className="hint">{due > 0 && !collect
+            ? `Đơn chuyển "Vận chuyển tới khách" (chờ thu nốt ${vnd(due)}), ${codes} thành đã bán.`
+            : `Không cần mã vận đơn. ${due > 0 ? `Ghi khoản thu ${vnd(due)}, ` : ''}đơn chuyển thẳng "Đã giao", ${codes} thành đã bán.`}</p>
+        </>
+      ) : (
+      <>
+      <label className="f" htmlFor="sh-tracking">Mã vận đơn (không bắt buộc)<input className="input" id="sh-tracking" value={tk} onChange={(e) => setTk(e.target.value)} placeholder="VD: GHTK 1234" maxLength={100} /></label>
       <label className="f" htmlFor="sh-cod">Tiền COD shipper thu (₫)
         <MoneyInput className="input money" id="sh-cod" value={cod} onValue={(v) => setCod(v)} placeholder="0" aria-invalid={!!err} />
         {err && <span className="err-text">{err}</span>}
@@ -410,6 +450,8 @@ function ShipSheet({ onClose, onOk, busy, tracking, shortText, codes, due, codFe
       </label>
       <label className="f" htmlFor="sh-date">Ngày gửi<input className="input" id="sh-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <p className="hint">Đơn chuyển “Vận chuyển tới khách”, {codes} thành đã bán. Không hoàn tác được (khách bom ⇒ dùng “Hoàn hàng”).</p>
+      </>
+      )}
     </Sheet>
   )
 }
