@@ -1,4 +1,4 @@
-// CR-014 Quầy cà phê: hạt đang dùng + công thức espresso (Kindle ở quầy hiện lại), và cài đặt Kindle (token, chế độ, mục tiêu).
+// CR-014 Quầy cà phê: hạt đang dùng + công thức espresso (CR-016: cối / máy xay là dữ liệu gốc - Đang pha chọn cối, cỡ xay theo loại hạt) (Kindle ở quầy hiện lại), và cài đặt Kindle (token, chế độ, mục tiêu).
 // Bảng coffee_bar ghi trực tiếp (grant theo cột, RLS); sửa kèm điều kiện version để bắt sửa đồng thời 2 máy.
 // Token Kindle: DB chỉ lưu sha256 ⇒ token gốc chỉ hiện 1 lần ngay sau khi tạo / đổi.
 import { useCallback, useEffect, useState } from 'react'
@@ -12,7 +12,7 @@ import { dmy, parseNum, todayVn, vnd } from '../ui/format.ts'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
 import { Shell } from '../ui/Shell.tsx'
 import { CONFLICT_MSG, useDesk, writeError } from './overview/common.tsx'
-import { CoffeeLog } from './coffee/CoffeeLog.tsx'
+import { BagsSection, GrindersSection, KIND_LABEL, activeGrinders, findSettings } from './coffee/CoffeeLog.tsx'
 import '../styles/orders.css'
 
 type Form = Record<'bean_name' | 'roaster' | 'roast_date' | 'bag_g' | 'opened_at' | 'dose_g' | 'yield_g' | 'time_s' | 'temp_c'
@@ -88,8 +88,24 @@ export default function CoffeeBar() {
     }
   }
 
-  // Gợi ý tên cối từ danh mục model (shop bán cối nên hay đổi cối ở quầy)
-  const grinders = Array.from(new Set(d.models.filter((m) => m.is_active).map((m) => m.name)))
+  // CR-016: chọn cối / máy từ dữ liệu gốc; cỡ xay tự điền theo cối + loại hạt đang pha
+  const grinders = activeGrinders(d)
+  const known = f.grinder && f.bean_name.trim() ? findSettings(d, f.grinder, f.bean_name) : []
+  const curGrinder = grinders.find((g) => g.name === f.grinder)
+  const canKeep = !!curGrinder && !!f.bean_name.trim() && !!f.grind_setting.trim() && !known.some((k) => k.setting.trim() === f.grind_setting.trim())
+  const pickGrinder = (name: string) => {
+    const hit = name && f.bean_name.trim() ? findSettings(d, name, f.bean_name)[0] : undefined
+    setF((p) => ({ ...p, grinder: name, grind_setting: hit ? hit.setting : p.grind_setting }))
+  }
+  async function keepSetting() {
+    if (!curGrinder) return
+    setBusy(true)
+    const { error } = await supabase.from('grind_settings').insert({ grinder_id: curGrinder.id, bean_name: f.bean_name.trim(), setting: f.grind_setting.trim(), brew: 'Espresso' })
+    setBusy(false)
+    if (error) { toast(writeError(error, 'Cỡ xay')); return }
+    await reload()
+    toast(`Đã lưu cỡ ${f.grind_setting.trim()} cho ${f.bean_name.trim()} trên ${curGrinder.name}`)
+  }
 
   return (
     <Shell section="quaycafe" title="Quầy cà phê" back={desk ? undefined : '/them'}
@@ -103,7 +119,9 @@ export default function CoffeeBar() {
           </span>
         </div>
 
-        <p className="section-title">Hạt đang dùng</p>
+        <GrindersSection />
+
+        <p className="section-title">Đang pha</p>
         <div className="two ov-two">
           <label className="f">Tên hạt<input className="input" id="cb-bean" value={f.bean_name} onChange={set('bean_name')} maxLength={120} placeholder="VD: Ethiopia Guji" /></label>
           <label className="f">Nơi rang<input className="input" id="cb-roaster" value={f.roaster} onChange={set('roaster')} maxLength={120} placeholder="VD: Lumi" /></label>
@@ -142,12 +160,26 @@ export default function CoffeeBar() {
           ))}
         </div>
         <div className="two ov-two">
-          <label className="f">Cối đang xay
-            <input className="input" id="cb-grinder" list="cb-grinders" value={f.grinder} onChange={set('grinder')} maxLength={120} placeholder="VD: K Ultra" />
-            <datalist id="cb-grinders">{grinders.map((g) => <option key={g} value={g} />)}</datalist>
+          <label className="f">Cối / máy đang dùng
+            <select className="input" id="cb-grinder" value={f.grinder} onChange={(e) => pickGrinder(e.target.value)}>
+              <option value="">Chọn…</option>
+              {grinders.map((g) => <option key={g.id} value={g.name}>{g.name} ({KIND_LABEL[g.kind].toLowerCase()})</option>)}
+              {f.grinder && !grinders.some((g) => g.name === f.grinder) && <option value={f.grinder}>{f.grinder} (chưa có trong danh sách)</option>}
+            </select>
           </label>
           <label className="f">Cỡ xay<input className="input" id="cb-grind" value={f.grind_setting} onChange={set('grind_setting')} maxLength={40} placeholder="VD: 3.2 vòng / 45 click" /></label>
         </div>
+        {(known.length > 0 || canKeep) && (
+          <div className="chips" style={{ flexWrap: 'wrap' }}>
+            {known.map((k) => (
+              <button key={k.id} type="button" className="chip" aria-pressed={k.setting === f.grind_setting} onClick={() => setF((p) => ({ ...p, grind_setting: k.setting }))}>
+                {k.setting}{k.brew ? `, ${k.brew}` : ''}
+              </button>
+            ))}
+            {canKeep && <button type="button" className="chip" id="cb-keep" disabled={busy} onClick={keepSetting}>+ Lưu cỡ này cho {f.bean_name.trim()}</button>}
+          </div>
+        )}
+        {grinders.length === 0 && <p className="hint" style={{ margin: 0 }}>Thêm cối / máy xay ở mục "Cối & máy xay" phía trên để chọn ở đây.</p>}
         <label className="f">Ghi chú chỉnh xay
           <input className="input" id="cb-note" value={f.note} onChange={set('note')} maxLength={500} placeholder="VD: Hôm qua 24s hơi chua → xay mịn 1 nấc" />
         </label>
@@ -174,7 +206,7 @@ export default function CoffeeBar() {
           <p className="hint">“Còn ~x shot” là ước tính: túi − số ngày đã mở × shot/ngày × liều. Mở túi mới thì bấm “Mở túi mới hôm nay”.</p>
         </details>
 
-        <CoffeeLog />
+        <BagsSection />
 
         <KindleSection />
       </div>

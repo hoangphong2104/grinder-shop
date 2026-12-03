@@ -208,9 +208,13 @@ a.link-btn, a.btn { text-decoration: none; }
 /* CR-015 Nhật ký quầy cà phê: mức xay dưới từng cối */
 .cl-gr { display: flex; flex-direction: column; gap: 4px; }
 .cl-set { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; border-left: 2px solid var(--line); }
-.cl-setrow { all: unset; box-sizing: border-box; display: flex; gap: 10px; align-items: baseline; padding: 6px 4px; cursor: pointer; font-size: 14px; min-width: 0; }
-.cl-setrow b { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cl-setrow span { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-setrow { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 6px 4px; cursor: pointer; font-size: 14px; min-width: 0; }
+.cl-setrow b { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.cl-setrow .bn { color: var(--fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-setrow .bn + b + span { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-setrow .bn + b + span:empty { display: none; }
+.cl-setrow.cur .bn { font-weight: 500; }
+.cl-setrow.cur .bn::after { content: " (đang pha)"; color: var(--muted); font-weight: 300; }
 .cl-setrow:hover { background: var(--surface-2); }
 .cl-setrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cl-add { align-self: flex-start; padding-left: 14px; }

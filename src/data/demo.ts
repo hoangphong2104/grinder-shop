@@ -488,14 +488,20 @@ export function buildDemoData(): DbData {
   ].map((b, i) => ({ ...base(`demo-bag-${i + 1}`, b.bought_at), ...b }))
   const barUnit = unitView.find((u) => u.status === 'in_stock' && u.code_prefix === 'KU')
   const barGrinders: BarGrinderRow[] = [
-    ...(barUnit ? [{ unit_id: barUnit.unit_id, name: `${barUnit.code} ${barUnit.model_name}`, started_at: ago(12), ended_at: null, note: 'Lấy ra pha thử cho khách' }] : []),
-    { unit_id: null, name: 'Comandante C40 (của shop)', started_at: ago(90), ended_at: null, note: null },
+    ...(barUnit ? [{ unit_id: barUnit.unit_id, name: `${barUnit.code} ${barUnit.model_name}`, started_at: ago(12), ended_at: null, note: 'Lấy ra pha thử cho khách', kind: 'coi' as const }] : []),
+    { unit_id: null, name: 'Eureka Mignon Specialita', started_at: ago(90), ended_at: null, note: null, kind: 'may' as const },
   ].map((g, i) => ({ ...base(`demo-bg-${i + 1}`, g.started_at), ...g }))
   const grindSettings: GrindSettingRow[] = barGrinders.length ? [
-    { grinder_id: barGrinders[0].id, bag_id: coffeeBags[0].id, bean_name: null, setting: '3.2 vòng', brew: 'Espresso', note: '18g → 36g, 28s' },
-    { grinder_id: barGrinders[0].id, bag_id: coffeeBags[2].id, bean_name: null, setting: '3.4 vòng', brew: 'Espresso', note: null },
-    { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Cà rang mộc Đà Lạt', setting: '24 click', brew: 'Pour over', note: 'V60, 15g / 250ml' },
+    { grinder_id: barGrinders[0].id, bag_id: null, bean_name: 'Ethiopia Guji', setting: '3.2 vòng', brew: 'Espresso', note: '18g → 36g, 28s' },
+    { grinder_id: barGrinders[0].id, bag_id: null, bean_name: 'Cầu Đất Arabica', setting: '3.4 vòng', brew: 'Espresso', note: null },
+    { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Ethiopia Guji', setting: '1.8', brew: 'Espresso', note: null },
+    { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Colombia Huila', setting: '2.4', brew: 'Pour over', note: 'V60, 15g / 250ml' },
   ].map((x, i) => ({ ...base(`demo-gs-${i + 1}`, ago(5 - i)), ...x })) : []
+
+  const coffeeBar = {
+    user_id: UID, bean_name: 'Ethiopia Guji', roaster: 'Lumi', roast_date: ago(14), bag_g: 250, opened_at: ago(3), dose_g: 18, yield_g: 36, time_s: 28, temp_c: 93,
+    grinder: barGrinders[0]?.name ?? null, grind_setting: '3.2 vòng', note: null, shots_per_day: 2, rest_days: 7, peak_days: 35, updated_at: stamp(ago(3), 9, 0), version: 1,
+  }
 
   units.sort((a, b) => a.code.localeCompare(b.code))
   unitView.sort((a, b) => a.code.localeCompare(b.code))
@@ -504,6 +510,6 @@ export function buildDemoData(): DbData {
   return {
     models, units, sellers, lots, txns, customers, orders, orderLines, payments, settings, notes,
     unitView, modelStock, lotSummary, orderSummary, balance, suggestions, lotCode, orderCode,
-    cashEntries, cashBalance: cashBal, cashMonthly, warehouses, coffeeBags, barGrinders, grindSettings,
+    cashEntries, cashBalance: cashBal, cashMonthly, warehouses, coffeeBags, barGrinders, grindSettings, coffeeBar,
   }
 }

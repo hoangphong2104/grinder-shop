@@ -19,6 +19,7 @@
 --   kindle_snapshot / kindle_set_mode (anon + token).
 -- Gộp thêm CR-015 (013_coffee_log.sql): bảng public.coffee_bags (gói cà phê đã mua), public.bar_grinders (cối dùng ở quầy,
 --   có thể là cối trong kho dùng tạm), public.grind_settings (mức xay / số click theo cối + gói / loại cà + cách pha).
+-- Gộp thêm CR-016 (014_grinder_kind.sql): bar_grinders.kind ('coi' cối tay / 'may' máy xay).
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2848,6 +2849,16 @@ grant insert (bean_name, roaster, roast_date, bought_at, bag_g, price_vnd, opene
 grant update (bean_name, roaster, roast_date, bought_at, bag_g, price_vnd, opened_at, finished_at, note) on public.coffee_bags to authenticated;
 grant insert (unit_id, name, started_at, ended_at, note) on public.bar_grinders to authenticated;
 grant update (unit_id, name, started_at, ended_at, note) on public.bar_grinders to authenticated;
+-- CR-016: loại cối ở quầy - 'coi' = cối tay, 'may' = máy xay điện (Quầy cà phê lấy cối / máy làm dữ liệu gốc, cỡ xay theo loại hạt).
+alter table public.bar_grinders add column if not exists kind text not null default 'coi';
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bar_grinders_kind_check') then
+    alter table public.bar_grinders add constraint bar_grinders_kind_check check (kind in ('coi', 'may'));
+  end if;
+end $$;
+grant insert (kind) on public.bar_grinders to authenticated;
+grant update (kind) on public.bar_grinders to authenticated;
 grant insert (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 grant update (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 alter table public.coffee_bags enable row level security;
