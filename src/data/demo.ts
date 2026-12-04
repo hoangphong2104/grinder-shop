@@ -496,11 +496,14 @@ export function buildDemoData(): DbData {
     { grinder_id: barGrinders[0].id, bag_id: null, bean_name: 'Cầu Đất Arabica', setting: '3.4 vòng', brew: 'Espresso', note: null },
     { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Ethiopia Guji', setting: '1.8', brew: 'Espresso', note: null },
     { grinder_id: barGrinders[barGrinders.length - 1].id, bag_id: null, bean_name: 'Colombia Huila', setting: '2.4', brew: 'Pour over', note: 'V60, 15g / 250ml' },
+    { grinder_id: barGrinders[0].id, bag_id: null, bean_name: 'Ethiopia Guji', setting: '8 click', brew: 'Pour over', note: null },
   ].map((x, i) => ({ ...base(`demo-gs-${i + 1}`, ago(5 - i)), ...x })) : []
 
   const coffeeBar = {
     user_id: UID, bean_name: 'Ethiopia Guji', roaster: 'Lumi', roast_date: ago(14), bag_g: 250, opened_at: ago(3), dose_g: 18, yield_g: 36, time_s: 28, temp_c: 93,
     grinder: barGrinders[0]?.name ?? null, grind_setting: '3.2 vòng', note: null, shots_per_day: 2, rest_days: 7, peak_days: 35, updated_at: stamp(ago(3), 9, 0), version: 1,
+    bag_id: coffeeBags[0].id, pour_dose_g: 15, pour_water_g: 250, pour_time_s: 180, pour_temp_c: 93, // CR-017
+    phin_dose_g: null, phin_water_g: null, phin_time_s: null, phin_temp_c: null,
   }
 
   units.sort((a, b) => a.code.localeCompare(b.code))

@@ -103,3 +103,19 @@
 /* Cài đặt VietQR: xem trước mã */
 .set-qr { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .set-qr .o-qr-img { max-width: 200px; }
+
+/* CR-017 Quầy cà phê: thẻ "Đang pha" (chỉ để xem, thao tác qua pop-up) */
+.cb-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); }
+.cb-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cb-bean { font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-stage { flex: none; font-size: 13px; font-weight: 600; }
+.cb-stage.resting { color: var(--hold); } .cb-stage.peak { color: var(--ok); } .cb-stage.stale { color: var(--way); }
+.cb-brews { display: flex; flex-direction: column; border-top: 1px solid var(--line-2); }
+.cb-brew { display: grid; grid-template-columns: 84px 1fr; gap: 0 10px; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
+.cb-brew button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.cb-brew .cb-bw { grid-row: span 2; font-weight: 600; align-self: start; }
+.cb-brew .cb-rc { font-family: var(--mono); font-size: 13px; }
+.cb-brew .cb-gr { font-size: 13px; color: var(--fg); }
+.cb-brew button:hover { text-decoration: underline dotted; }
+.cb-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cb-acts .btn { flex: 1 1 auto; }
