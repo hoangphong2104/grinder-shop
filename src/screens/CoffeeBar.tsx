@@ -1,5 +1,5 @@
 // CR-014 Quầy cà phê + Kindle ở quầy. CR-017: GÓI là gốc thông tin hạt (chỉ nhập 1 lần lúc mua) - Đang pha trỏ tới gói (coffee_bar.bag_id);
-// đầu màn là thẻ "Đang pha" chỉ để xem (giống Kindle): hạt, tuổi hạt, còn bao nhiêu shot, công thức + cỡ xay theo cách pha
+// đầu màn là thẻ "Đang pha" chỉ để xem (giống Kindle): hạt, tuổi hạt (CR-018: không đếm shot - hết thì bấm Hết túi), công thức + cỡ xay theo cách pha
 // (Espresso / Pour over / Phin × từng cối). Thao tác qua pop-up: Đổi hạt, Hết túi, Công thức, Cỡ xay. Kindle đọc qua kindle_snapshot
 // (hạt lấy từ gói, cỡ xay theo cách pha) - cập nhật ~15 phút.
 // Bảng coffee_bar ghi trực tiếp (grant theo cột, RLS); sửa kèm điều kiện version để bắt sửa đồng thời 2 máy.
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useData, useStore } from '../data/store.tsx'
 import { errorMessage } from '../data/errors.ts'
 import type { CoffeeBagRow, CoffeeBarRow, DbData, KindleState } from '../data/types.ts'
-import { BEAN_STAGE_LABEL, beanAge, shotsLeft } from '../domain/index.ts'
+import { BEAN_STAGE_LABEL, beanAge } from '../domain/index.ts'
 import { supabase } from '../lib/supabase.ts'
 import { Sheet, useToast } from '../ui/feedback.tsx'
 import { dmy, parseNum, todayVn, vnd } from '../ui/format.ts'
@@ -70,12 +70,9 @@ export default function CoffeeBar() {
   const [pop, setPop] = useState<Pop>(null)
   const cur = currentBean(d)
   const cb = cur.cb
-  const calc = {
-    roast_date: cur.roast_date, opened_at: cur.opened_at, bag_g: cur.bag_g, dose_g: cb?.dose_g ?? 18,
-    shots_per_day: cb?.shots_per_day ?? 2, rest_days: cb?.rest_days ?? 7, peak_days: cb?.peak_days ?? 35,
-  }
+  // CR-018: không ước tính còn bao nhiêu shot - hết thì bấm "Hết túi"
+  const calc = { roast_date: cur.roast_date, rest_days: cb?.rest_days ?? 7, peak_days: cb?.peak_days ?? 35 }
   const age = beanAge(calc, today)
-  const left = cur.finished ? null : shotsLeft(calc, today)
   const restLeft = age && age.stage === 'resting' ? calc.rest_days - age.days : 0
 
   const finish = () => {
@@ -98,7 +95,6 @@ export default function CoffeeBar() {
           <div className="muted small">
             {cur.finished ? <span className="neg">Gói này đã hết - chọn gói tiếp.</span> : <>
               {[cur.roast_date && `rang ${dmy(cur.roast_date)}`, cur.opened_at ? `mở ${dmy(cur.opened_at)}` : cur.bag ? 'chưa mở' : null, cur.bag_g && `${cur.bag_g}g`].filter(Boolean).join(' · ')}
-              {left && <> · {left.shots === 0 ? <span className="neg">có lẽ đã hết hạt</span> : <span className={left.low ? 'neg' : ''}>còn ~{left.shots} shot (~{left.days} ngày)</span>}</>}
               {restLeft > 0 && <> · nghỉ thêm {restLeft} ngày</>}
             </>}
             {!cur.bag && cur.name && <> · <span className="neg">chưa gắn gói</span></>}
@@ -221,7 +217,7 @@ function RecipeSheet({ tab: tab0, onClose }: { tab: BrewKey; onClose: () => void
     dose_g: n1(cb?.dose_g ?? 18), yield_g: n1(cb?.yield_g ?? 36), time_s: n1(cb?.time_s ?? 28), temp_c: n1(cb?.temp_c ?? 93), note: cb?.note ?? '',
     pour_dose_g: n1(cb?.pour_dose_g), pour_water_g: n1(cb?.pour_water_g), pour_time_s: n1(cb?.pour_time_s), pour_temp_c: n1(cb?.pour_temp_c),
     phin_dose_g: n1(cb?.phin_dose_g), phin_water_g: n1(cb?.phin_water_g), phin_time_s: n1(cb?.phin_time_s), phin_temp_c: n1(cb?.phin_temp_c),
-    shots_per_day: n1(cb?.shots_per_day ?? 2), rest_days: n1(cb?.rest_days ?? 7), peak_days: n1(cb?.peak_days ?? 35),
+    rest_days: n1(cb?.rest_days ?? 7), peak_days: n1(cb?.peak_days ?? 35),
   }))
   const [errs, setErrs] = useState<Record<string, string>>({})
   const set = (k: string) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }))
@@ -243,7 +239,7 @@ function RecipeSheet({ tab: tab0, onClose }: { tab: BrewKey; onClose: () => void
     const row: Record<string, unknown> = {
       dose_g: num('dose_g', 1, 99, true), yield_g: num('yield_g', 1, 999, true), time_s: num('time_s', 1, 600, true, true), temp_c: num('temp_c', 50, 100, true),
       note: f.note.trim() || null,
-      shots_per_day: num('shots_per_day', 0.5, 50, true), rest_days: num('rest_days', 0, 90, true, true), peak_days: num('peak_days', 1, 365, true, true),
+      rest_days: num('rest_days', 0, 90, true, true), peak_days: num('peak_days', 1, 365, true, true),
     }
     for (const k of ['pour', 'phin'] as const) {
       row[`${k}_dose_g`] = num(`${k}_dose_g`, 1, 99, false); row[`${k}_water_g`] = num(`${k}_water_g`, 1, 2000, false, true)
@@ -272,10 +268,9 @@ function RecipeSheet({ tab: tab0, onClose }: { tab: BrewKey; onClose: () => void
         <p className="hint" style={{ margin: 0 }}>Để trống = không hiện công thức {tab === 'pour' ? 'Pour over' : 'Phin'} (vẫn hiện nếu có cỡ xay).</p>
       </>}
       <details>
-        <summary className="hint" style={{ cursor: 'pointer' }}>Ước tính hết hạt, cửa sổ ngon</summary>
-        <div className="two ov-two" style={{ marginTop: 8 }}>{field('shots_per_day', 'Shot / ngày')}<span /></div>
-        <div className="two ov-two">{field('rest_days', 'Nghỉ hạt tối thiểu (ngày)')}{field('peak_days', 'Ngon tới (ngày sau rang)')}</div>
-        <p className="hint">“Còn ~x shot” = túi − số ngày đã mở × shot/ngày × liều espresso. Hết thật thì bấm “Hết túi”.</p>
+        <summary className="hint" style={{ cursor: 'pointer' }}>Cửa sổ ngon của hạt</summary>
+        <div className="two ov-two" style={{ marginTop: 8 }}>{field('rest_days', 'Nghỉ hạt tối thiểu (ngày)')}{field('peak_days', 'Ngon tới (ngày sau rang)')}</div>
+        <p className="hint">Hạt dưới số ngày nghỉ là “đang nghỉ”, tới ngày “ngon tới” là “đang ngon”, sau đó “sắp cũ”. Hết túi thì bấm “Hết túi”.</p>
       </details>
     </Sheet>
   )
