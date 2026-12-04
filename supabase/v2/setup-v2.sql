@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Kho Cối — setup-v2.sql = 000_reset_v1.sql + 001_schema_v2.sql (dán 1 lần trong Supabase SQL Editor).
 -- TẠO TỰ ĐỘNG bằng: cat 000_reset_v1.sql 001_schema_v2.sql — sửa 2 file gốc, đừng sửa file này.
--- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql, 013_coffee_log.sql, 014_grinder_kind.sql, 015_coffee_bag_recipes.sql — CI tự áp theo deploy-order.txt).
+-- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql, 013_coffee_log.sql, 014_grinder_kind.sql, 015_coffee_bag_recipes.sql, 016_claude_usage.sql — CI tự áp theo deploy-order.txt).
 -- =============================================================================
 
 -- =============================================================================
@@ -88,7 +88,8 @@ begin
                      'update_unit','save_order','confirm_preorder','ship_order','cancel_order','complete_order',
                      'ai_scan_reserve','ai_scan_finish','set_order_cod','return_order','pay_lot','delete_order',
                      'set_lot_local_ship','settle_cn_ship','revert_lot','revert_order','set_order_fee',
-                     'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot'))
+                     'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot',
+                     'kindle_set_claude_usage'))
                or (n.nspname = 'private' and p.proname in (
                      'today_vn','require_uid','check_version','touch_row','touch_model',
                      'recalc_lot','replay_variant_avg','lock_variants','variant_incoming','variant_reserved',
@@ -133,6 +134,8 @@ commit;
 -- Gộp thêm CR-016 (014_grinder_kind.sql): bar_grinders.kind ('coi' cối tay / 'may' máy xay).
 -- Gộp thêm CR-017 (015_coffee_bag_recipes.sql): coffee_bar.bag_id (Đang pha trỏ tới gói - gói là gốc thông tin hạt),
 --   công thức Pour over / Phin (coffee_bar.pour_* / phin_*), kindle_snapshot lấy hạt từ gói + cỡ xay theo cách pha.
+-- Gộp thêm CR-019 (016_claude_usage.sql): mức dùng gói Claude (Pro / Max) do status line Claude Code gửi lên
+--   (kindle_set_claude_usage, token Kindle), kindle_snapshot.claude_usage cho Kindle.
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2895,7 +2898,10 @@ begin
                      and btrim(coalesce(b.bean_name, c.bean_name, '')) <> ''), '[]'::jsonb))
         from public.coffee_bar c
         left join public.coffee_bags b on b.id = c.bag_id
-       where c.user_id = v_uid));
+       where c.user_id = v_uid),
+    -- CR-019: mức dùng gói Claude (phiên 5 giờ / 7 ngày) lần gần nhất status line Claude Code gửi lên (null = chưa gửi)
+    'claude_usage', case when k.claude_usage is null then null
+                         else k.claude_usage || jsonb_build_object('updated_at', k.claude_usage_at) end);
   return v_res;
 end $$;
 
@@ -3020,6 +3026,39 @@ update public.coffee_bar c
                     and lower(btrim(b.bean_name)) = lower(btrim(c.bean_name))
                   order by b.opened_at desc nulls last, b.bought_at desc, b.created_at desc limit 1)
  where c.bag_id is null and c.bean_name is not null;
+-- CR-019: mức dùng gói Claude (Pro / Max) cho Kindle. Không có API chính thức để đọc; status line của Claude Code nhận
+-- rate_limits.five_hour / seven_day (used_percentage 0..100, resets_at epoch giây) - script status line trên máy người dùng
+-- gửi lên bằng token Kindle (kindle_set_claude_usage, anon). Lưu bản gần nhất trong private.kindle_config.
+alter table private.kindle_config add column if not exists claude_usage jsonb;
+alter table private.kindle_config add column if not exists claude_usage_at timestamptz;
+create or replace function public.kindle_set_claude_usage(p_token text, p_five_pct numeric default null, p_five_reset bigint default null,
+                                                          p_week_pct numeric default null, p_week_reset bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := private.kindle_uid(p_token);
+  v_win jsonb;
+begin
+  if (p_five_pct is not null and (p_five_pct < 0 or p_five_pct > 1000))
+     or (p_week_pct is not null and (p_week_pct < 0 or p_week_pct > 1000)) then
+    raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'used_percentage';
+  end if;
+  if (p_five_reset is not null and (p_five_reset < 1000000000 or p_five_reset > 9999999999))
+     or (p_week_reset is not null and (p_week_reset < 1000000000 or p_week_reset > 9999999999)) then
+    raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'resets_at';
+  end if;
+  if p_five_pct is null and p_week_pct is null then
+    raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'empty';
+  end if;
+  v_win := jsonb_strip_nulls(jsonb_build_object(
+    'five_hour', case when p_five_pct is null then null
+                      else jsonb_strip_nulls(jsonb_build_object('used_percentage', round(p_five_pct, 1), 'resets_at', p_five_reset)) end,
+    'seven_day', case when p_week_pct is null then null
+                      else jsonb_strip_nulls(jsonb_build_object('used_percentage', round(p_week_pct, 1), 'resets_at', p_week_reset)) end));
+  update private.kindle_config set claude_usage = v_win, claude_usage_at = pg_catalog.now() where user_id = v_uid;
+  return v_win;
+end $$;
+revoke execute on function public.kindle_set_claude_usage(text, numeric, bigint, numeric, bigint) from public;
+grant execute on function public.kindle_set_claude_usage(text, numeric, bigint, numeric, bigint) to anon, authenticated;
 grant insert (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 grant update (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 alter table public.coffee_bags enable row level security;
