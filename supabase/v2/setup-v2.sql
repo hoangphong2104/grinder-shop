@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Kho Cối — setup-v2.sql = 000_reset_v1.sql + 001_schema_v2.sql (dán 1 lần trong Supabase SQL Editor).
 -- TẠO TỰ ĐỘNG bằng: cat 000_reset_v1.sql 001_schema_v2.sql — sửa 2 file gốc, đừng sửa file này.
--- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql, 013_coffee_log.sql, 014_grinder_kind.sql, 015_coffee_bag_recipes.sql, 016_claude_usage.sql — CI tự áp theo deploy-order.txt).
+-- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql, 013_coffee_log.sql, 014_grinder_kind.sql, 015_coffee_bag_recipes.sql, 016_claude_usage.sql, 017_reminders.sql — CI tự áp theo deploy-order.txt).
 -- =============================================================================
 
 -- =============================================================================
@@ -89,7 +89,7 @@ begin
                      'ai_scan_reserve','ai_scan_finish','set_order_cod','return_order','pay_lot','delete_order',
                      'set_lot_local_ship','settle_cn_ship','revert_lot','revert_order','set_order_fee',
                      'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot',
-                     'kindle_set_claude_usage'))
+                     'kindle_set_claude_usage','kindle_set_reminders'))
                or (n.nspname = 'private' and p.proname in (
                      'today_vn','require_uid','check_version','touch_row','touch_model',
                      'recalc_lot','replay_variant_avg','lock_variants','variant_incoming','variant_reserved',
@@ -136,6 +136,8 @@ commit;
 --   công thức Pour over / Phin (coffee_bar.pour_* / phin_*), kindle_snapshot lấy hạt từ gói + cỡ xay theo cách pha.
 -- Gộp thêm CR-019 (016_claude_usage.sql): mức dùng gói Claude (Pro / Max) do status line Claude Code gửi lên
 --   (kindle_set_claude_usage, token Kindle), kindle_snapshot.claude_usage cho Kindle.
+-- Gộp thêm CR-020 (017_reminders.sql): Lời nhắc iPhone do phím tắt gửi lên (kindle_set_reminders, token Kindle),
+--   kindle_snapshot.reminders cho Kindle.
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2901,7 +2903,10 @@ begin
        where c.user_id = v_uid),
     -- CR-019: mức dùng gói Claude (phiên 5 giờ / 7 ngày) lần gần nhất status line Claude Code gửi lên (null = chưa gửi)
     'claude_usage', case when k.claude_usage is null then null
-                         else k.claude_usage || jsonb_build_object('updated_at', k.claude_usage_at) end);
+                         else k.claude_usage || jsonb_build_object('updated_at', k.claude_usage_at) end,
+    -- CR-020: Lời nhắc (Reminders) iPhone chưa xong, phím tắt iPhone gửi lên (null = chưa gửi)
+    'reminders', case when k.reminders is null then null
+                      else jsonb_build_object('items', k.reminders, 'updated_at', k.reminders_at) end);
   return v_res;
 end $$;
 
@@ -3059,6 +3064,56 @@ begin
 end $$;
 revoke execute on function public.kindle_set_claude_usage(text, numeric, bigint, numeric, bigint) from public;
 grant execute on function public.kindle_set_claude_usage(text, numeric, bigint, numeric, bigint) to anon, authenticated;
+-- CR-020: Lời nhắc (Reminders) iPhone lên Kindle. Apple không có API cho Lời nhắc; phím tắt (Shortcuts) trên iPhone
+-- gửi danh sách lời nhắc chưa xong dạng chữ, mỗi dòng "yyyy-MM-dd HH:mm|Danh sách|Tiêu đề" (ngày / danh sách được để trống),
+-- bằng token Kindle (kindle_set_reminders, anon). Lưu bản gần nhất trong private.kindle_config: có hạn xếp trước theo hạn,
+-- không hạn sau theo thứ tự gửi. Giờ 00:00 coi như chỉ có ngày.
+alter table private.kindle_config add column if not exists reminders jsonb;
+alter table private.kindle_config add column if not exists reminders_at timestamptz;
+create or replace function public.kindle_set_reminders(p_token text, p_text text)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid   uuid := private.kindle_uid(p_token);
+  v_line  text;
+  v_n     int := 0;
+  v_m     text[];
+  v_due   text;
+  v_ts    timestamp;
+  v_items jsonb := '[]'::jsonb;
+begin
+  if p_text is null or length(p_text) > 20000 then
+    raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'text';
+  end if;
+  for v_line in select pg_catalog.btrim(l) from pg_catalog.regexp_split_to_table(p_text, E'\r?\n') l loop
+    continue when v_line = '';
+    v_n := v_n + 1;
+    exit when v_n > 50;
+    v_m := pg_catalog.regexp_match(v_line, '^([^|]*)\|([^|]*)\|(.*)$');
+    if v_m is null then v_m := array[null, null, v_line]; end if;
+    continue when pg_catalog.btrim(v_m[3]) = '';
+    v_due := pg_catalog.btrim(coalesce(v_m[1], ''));
+    v_ts := null;
+    if v_due ~ '^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$' then
+      begin
+        v_ts := v_due::timestamp;
+      exception when others then
+        v_ts := null;
+      end;
+    end if;
+    v_items := v_items || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+      'title', left(pg_catalog.btrim(v_m[3]), 200),
+      'list', nullif(left(pg_catalog.btrim(coalesce(v_m[2], '')), 60), ''),
+      'due', pg_catalog.to_char(v_ts, 'YYYY-MM-DD'),
+      'time', case when v_ts is not null and v_ts::time <> '00:00' then pg_catalog.to_char(v_ts, 'HH24:MI') end,
+      'n', v_n)));
+  end loop;
+  select coalesce(jsonb_agg(e - 'n' order by e->>'due' nulls last, e->>'time' nulls first, (e->>'n')::int), '[]'::jsonb)
+    into v_items from jsonb_array_elements(v_items) e;
+  update private.kindle_config set reminders = v_items, reminders_at = pg_catalog.now() where user_id = v_uid;
+  return jsonb_array_length(v_items);
+end $$;
+revoke execute on function public.kindle_set_reminders(text, text) from public;
+grant execute on function public.kindle_set_reminders(text, text) to anon, authenticated;
 grant insert (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 grant update (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 alter table public.coffee_bags enable row level security;
