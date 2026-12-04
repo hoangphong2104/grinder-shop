@@ -359,6 +359,14 @@ function KindleSection() {
       setBusy(false)
     }
   }
+  // Đổi chế độ ⇒ nhờ GitHub vẽ lại Kindle ngay (Edge Function kindle-refresh). Chưa cấu hình / lỗi ⇒ đổi ở lượt 15 phút.
+  async function setMode(on: boolean) {
+    await call('kindle_app_set', { p_mode: on ? 'ban_hang' : 'thuong' }, on ? 'Kindle: bật chế độ bán hàng' : 'Kindle: về chế độ thường')
+    try {
+      const { data } = await supabase.functions.invoke('kindle-refresh', { body: {} })
+      if ((data as { ok?: boolean } | null)?.ok) toast('Đang vẽ lại Kindle - khoảng 1–2 phút')
+    } catch { /* lượt 15 phút vẫn cập nhật */ }
+  }
   const copy = async () => {
     if (!token) return
     try { await navigator.clipboard.writeText(token); toast('Đã chép token') } catch { toast('Không chép được - chọn và chép tay') }
@@ -380,11 +388,10 @@ function KindleSection() {
                 <div className="s">{st.configured ? 'Hiện lãi tháng, dòng tiền, kho, cối đang về. Tắt khi chụp ảnh cối cho khách.' : 'Tạo token trước để bật.'}</div></div>
               <input type="checkbox" className="switch" id="kindle-mode" aria-label="Chế độ bán hàng trên Kindle"
                 checked={st.mode === 'ban_hang'} disabled={busy || !st.configured}
-                onChange={(e) => call('kindle_app_set', { p_mode: e.target.checked ? 'ban_hang' : 'thuong' },
-                  e.target.checked ? 'Kindle: bật chế độ bán hàng' : 'Kindle: về chế độ thường')} />
+                onChange={(e) => void setMode(e.target.checked)} />
             </div>
           </div>
-          <p className="hint">Kindle cập nhật trong khoảng 15 phút. Muốn đổi ngay: dùng nút trên màn hình chính điện thoại (xem README của kindle-dashboard).</p>
+          <p className="hint">Đổi chế độ ⇒ Kindle vẽ lại ngay (khoảng 1–2 phút, cần cài token GitHub - README của kindle-dashboard); các thay đổi khác cập nhật trong khoảng 15 phút.</p>
 
           <div className="two ov-two" style={{ alignItems: 'end' }}>
             <label className="f">Mục tiêu lãi tháng (₫)
