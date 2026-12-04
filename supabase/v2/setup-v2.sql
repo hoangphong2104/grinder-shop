@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Kho Cối — setup-v2.sql = 000_reset_v1.sql + 001_schema_v2.sql (dán 1 lần trong Supabase SQL Editor).
 -- TẠO TỰ ĐỘNG bằng: cat 000_reset_v1.sql 001_schema_v2.sql — sửa 2 file gốc, đừng sửa file này.
--- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql — CI tự áp theo deploy-order.txt).
+-- Gồm 2 transaction: (1) XOÁ schema + DỮ LIỆU app, (2) tạo v2 (đã gồm CR-003 … CR-014). Lỗi (2): sửa rồi chạy lại cả file (idempotent). DB v2 ĐANG CÓ DỮ LIỆU THẬT: KHÔNG chạy file này — chạy các migration cộng thêm (002_buying_fee.sql, 003_cod_return_condition.sql, 004_note_color.sql, 005_cash_status_qr.sql, 006_note_history.sql, 007_warehouses.sql, 008_local_ship.sql, 009_revert.sql, 010_order_fee.sql, 011_cn_ship_flag.sql, 012_kindle.sql, 013_coffee_log.sql, 014_grinder_kind.sql, 015_coffee_bag_recipes.sql — CI tự áp theo deploy-order.txt).
 -- =============================================================================
 
 -- =============================================================================
@@ -131,6 +131,8 @@ commit;
 -- Gộp thêm CR-015 (013_coffee_log.sql): bảng public.coffee_bags (gói cà phê đã mua), public.bar_grinders (cối dùng ở quầy,
 --   có thể là cối trong kho dùng tạm), public.grind_settings (mức xay / số click theo cối + gói / loại cà + cách pha).
 -- Gộp thêm CR-016 (014_grinder_kind.sql): bar_grinders.kind ('coi' cối tay / 'may' máy xay).
+-- Gộp thêm CR-017 (015_coffee_bag_recipes.sql): coffee_bar.bag_id (Đang pha trỏ tới gói - gói là gốc thông tin hạt),
+--   công thức Pour over / Phin (coffee_bar.pour_* / phin_*), kindle_snapshot lấy hạt từ gói + cỡ xay theo cách pha.
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2872,9 +2874,28 @@ begin
        where l.user_id = v_uid and l.exchange_rate is not null and l.status <> 'cancelled'
        order by l.ordered_at desc nulls last, l.created_at desc
        limit 1),
+    -- CR-017: thông tin hạt lấy từ gói đang pha (bag_id) - cùng khoá như cũ để Kindle cũ vẫn vẽ đúng; thêm finished_at của gói,
+    -- grind = cỡ xay đã lưu cho loại hạt đang pha trên các cối còn ở quầy, theo cách pha (Espresso / Pour over / Phin …).
     'coffee_bar', (
       select to_jsonb(c) - 'user_id' - 'version'
-        from public.coffee_bar c where c.user_id = v_uid));
+             || case when b.id is null then '{}'::jsonb
+                     else jsonb_build_object('bean_name', b.bean_name, 'roaster', b.roaster, 'roast_date', b.roast_date,
+                                             'bag_g', b.bag_g, 'opened_at', b.opened_at, 'finished_at', b.finished_at) end
+             || jsonb_build_object('grind', coalesce((
+                  select jsonb_agg(jsonb_build_object('brew', coalesce(nullif(btrim(s.brew), ''), 'Espresso'), 'grinder', g.name,
+                                                      'kind', g.kind, 'setting', s.setting)
+                                   order by case lower(coalesce(nullif(btrim(s.brew), ''), 'Espresso'))
+                                              when 'espresso' then 0 when 'pour over' then 1 when 'phin' then 2 else 3 end,
+                                            g.kind, g.name)
+                    from public.grind_settings s
+                    join public.bar_grinders g on g.id = s.grinder_id and g.ended_at is null
+                    left join public.coffee_bags sb on sb.id = s.bag_id
+                   where s.user_id = v_uid
+                     and lower(btrim(coalesce(s.bean_name, sb.bean_name, ''))) = lower(btrim(coalesce(b.bean_name, c.bean_name, '')))
+                     and btrim(coalesce(b.bean_name, c.bean_name, '')) <> ''), '[]'::jsonb))
+        from public.coffee_bar c
+        left join public.coffee_bags b on b.id = c.bag_id
+       where c.user_id = v_uid));
   return v_res;
 end $$;
 
@@ -2970,6 +2991,35 @@ begin
 end $$;
 grant insert (kind) on public.bar_grinders to authenticated;
 grant update (kind) on public.bar_grinders to authenticated;
+-- CR-017: Đang pha trỏ tới GÓI (gói là gốc thông tin hạt: tên, nơi rang, ngày rang, khối lượng, ngày mở - chỉ nhập 1 lần lúc mua);
+-- cột hạt cũ của coffee_bar giữ làm dự phòng khi chưa chọn gói. Công thức Pour over / Phin (null = chưa đặt; espresso = dose_g / yield_g /
+-- time_s / temp_c như cũ). Backfill: gắn gói chưa hết trùng tên hạt đang pha.
+alter table public.coffee_bar add column if not exists bag_id uuid;
+alter table public.coffee_bar add column if not exists pour_dose_g numeric(4,1) check (pour_dose_g > 0 and pour_dose_g < 100);
+alter table public.coffee_bar add column if not exists pour_water_g int check (pour_water_g between 1 and 2000);
+alter table public.coffee_bar add column if not exists pour_time_s int check (pour_time_s between 1 and 1800);
+alter table public.coffee_bar add column if not exists pour_temp_c numeric(4,1) check (pour_temp_c between 50 and 100);
+alter table public.coffee_bar add column if not exists phin_dose_g numeric(4,1) check (phin_dose_g > 0 and phin_dose_g < 100);
+alter table public.coffee_bar add column if not exists phin_water_g int check (phin_water_g between 1 and 2000);
+alter table public.coffee_bar add column if not exists phin_time_s int check (phin_time_s between 1 and 1800);
+alter table public.coffee_bar add column if not exists phin_temp_c numeric(4,1) check (phin_temp_c between 50 and 100);
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'coffee_bar_bag_fk') then
+    alter table public.coffee_bar add constraint coffee_bar_bag_fk foreign key (bag_id, user_id)
+      references public.coffee_bags (id, user_id) on delete set null (bag_id);
+  end if;
+end $$;
+grant insert (bag_id, pour_dose_g, pour_water_g, pour_time_s, pour_temp_c, phin_dose_g, phin_water_g, phin_time_s, phin_temp_c)
+  on public.coffee_bar to authenticated;
+grant update (bag_id, pour_dose_g, pour_water_g, pour_time_s, pour_temp_c, phin_dose_g, phin_water_g, phin_time_s, phin_temp_c)
+  on public.coffee_bar to authenticated;
+update public.coffee_bar c
+   set bag_id = (select b.id from public.coffee_bags b
+                  where b.user_id = c.user_id and b.finished_at is null
+                    and lower(btrim(b.bean_name)) = lower(btrim(c.bean_name))
+                  order by b.opened_at desc nulls last, b.bought_at desc, b.created_at desc limit 1)
+ where c.bag_id is null and c.bean_name is not null;
 grant insert (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 grant update (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 alter table public.coffee_bags enable row level security;

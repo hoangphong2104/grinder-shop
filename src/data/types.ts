@@ -54,6 +54,10 @@ export interface CoffeeBarRow {
   user_id: string; bean_name: string | null; roaster: string | null; roast_date: string | null; bag_g: number | null; opened_at: string | null
   dose_g: number; yield_g: number; time_s: number; temp_c: number; grinder: string | null; grind_setting: string | null; note: string | null
   shots_per_day: number; rest_days: number; peak_days: number; updated_at: string; version: number
+  /** CR-017 (015): gói đang pha - gói là gốc thông tin hạt; cột hạt ở trên chỉ là dự phòng khi chưa chọn gói */ bag_id: string | null
+  /** CR-017 công thức Pour over / Phin (null = chưa đặt) */
+  pour_dose_g: number | null; pour_water_g: number | null; pour_time_s: number | null; pour_temp_c: number | null
+  phin_dose_g: number | null; phin_water_g: number | null; phin_time_s: number | null; phin_temp_c: number | null
 }
 /** CR-015 (013_coffee_log.sql) gói cà phê đã mua - mua bao lâu, mở / hết. */
 export interface CoffeeBagRow extends Row { bean_name: string; roaster: string | null; roast_date: string | null; bought_at: string; bag_g: number | null; price_vnd: number | null; opened_at: string | null; finished_at: string | null; note: string | null }

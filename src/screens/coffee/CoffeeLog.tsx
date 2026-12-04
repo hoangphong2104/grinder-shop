@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData, useStore } from '../../data/store.tsx'
 import { errorMessage } from '../../data/errors.ts'
-import type { BarGrinderRow, CoffeeBagRow, DbData, GrinderKind, GrindSettingRow } from '../../data/types.ts'
+import type { BarGrinderRow, CoffeeBagRow, CoffeeBarRow, DbData, GrinderKind, GrindSettingRow } from '../../data/types.ts'
 import { daysBetween } from '../../domain/index.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { Sheet, useToast } from '../../ui/feedback.tsx'
@@ -43,6 +43,35 @@ export function findSettings(d: DbData, grinderName: string, bean: string): Grin
   const g = activeGrinders(d).find((x) => norm(x.name) === norm(grinderName))
   if (!g || !norm(bean)) return []
   return (d.grindSettings ?? []).filter((s) => s.grinder_id === g.id && norm(settingBean(d, s)) === norm(bean))
+}
+
+/** Cỡ xay đã lưu cho loại hạt + cách pha trên các cối còn ở quầy (cối tay trước). brew rỗng = Espresso. */
+export function grindsFor(d: DbData, bean: string, brew: string) {
+  if (!norm(bean)) return []
+  return activeGrinders(d).flatMap((g) => (d.grindSettings ?? [])
+    .filter((s) => s.grinder_id === g.id && norm(settingBean(d, s)) === norm(bean) && norm(s.brew || 'Espresso') === norm(brew))
+    .slice(0, 1).map((s) => ({ g, s })))
+}
+
+/** Ghi coffee_bar (1 dòng / user): có ⇒ update kèm version, chưa có ⇒ insert. */
+export async function writeBar(cb: CoffeeBarRow | null, patch: Record<string, unknown>) {
+  const res = cb
+    ? await supabase.from('coffee_bar').update(patch).eq('user_id', cb.user_id).eq('version', cb.version).select('version')
+    : await supabase.from('coffee_bar').insert(patch).select('version')
+  if (res.error) throw new Error(writeError(res.error, 'Quầy cà phê'))
+  if (!res.data?.length) throw new Error(CONFLICT_MSG)
+}
+
+/** Dùng 1 gói: gói chưa mở ⇒ ghi mở hôm nay; Đang pha trỏ tới gói (chép cả thông tin hạt + cỡ espresso cho Kindle bản cũ). */
+export async function pickBag(d: DbData, bag: CoffeeBagRow) {
+  const today = todayVn()
+  const opened = bag.opened_at ?? today
+  if (!bag.opened_at) await updateVersioned('coffee_bags', bag.id, bag.version, { opened_at: today }, 'Gói cà phê')
+  const esp = grindsFor(d, bag.bean_name, 'Espresso')[0]
+  await writeBar(d.coffeeBar ?? null, {
+    bag_id: bag.id, bean_name: bag.bean_name, roaster: bag.roaster, roast_date: bag.roast_date, bag_g: bag.bag_g, opened_at: opened,
+    ...(esp ? { grinder: esp.g.name, grind_setting: esp.s.setting } : {}),
+  })
 }
 
 /** CR-016: dữ liệu gốc của quầy = cối tay / máy xay; dưới mỗi cối là cỡ xay theo từng loại hạt. */
@@ -118,7 +147,7 @@ export function BagsSection() {
       a={<span className="tx"><b>{b.bean_name}</b>{b.roaster ? `, ${b.roaster}` : ''}</span>}
       b={b.price_vnd != null ? tr(b.price_vnd) : b.bag_g ? `${b.bag_g}g` : ''}
       c={<Tx>{bagText(b, today)}</Tx>}
-      d={d.coffeeBar?.bean_name === b.bean_name && !b.finished_at ? <span className="pill ok">đang dùng</span> : b.bag_g && b.price_vnd != null ? `${b.bag_g}g` : undefined} />
+      d={d.coffeeBar?.bag_id === b.id && !b.finished_at ? <span className="pill ok">đang pha</span> : b.bag_g && b.price_vnd != null ? `${b.bag_g}g` : undefined} />
   )
 
   return (
@@ -194,20 +223,10 @@ function BagSheet({ bag, onClose }: { bag: CoffeeBagRow | null; onClose: () => v
     void run(() => (bag ? updateVersioned('coffee_bags', bag.id, bag.version, r, 'Gói cà phê') : insert('coffee_bags', r, 'Gói cà phê')),
       bag ? 'Đã lưu gói cà phê' : 'Đã thêm gói cà phê', onClose)
   }
-  // Dùng gói này: chép sang "Hạt đang dùng" (coffee_bar - Kindle hiện); gói chưa mở ⇒ ghi mở hôm nay.
+  // Dùng gói này: Đang pha trỏ tới gói (CR-017, Kindle đọc); gói chưa mở ⇒ ghi mở hôm nay.
   const use = () => {
     if (!bag) return
-    void run(async () => {
-      const opened = bag.opened_at ?? today
-      if (!bag.opened_at) await updateVersioned('coffee_bags', bag.id, bag.version, { opened_at: today }, 'Gói cà phê')
-      const patch = { bean_name: bag.bean_name, roaster: bag.roaster, roast_date: bag.roast_date, bag_g: bag.bag_g, opened_at: opened }
-      const cb = d.coffeeBar
-      if (cb) {
-        const { data, error } = await supabase.from('coffee_bar').update(patch).eq('user_id', cb.user_id).eq('version', cb.version).select('version')
-        if (error) throw new Error(writeError(error, 'Quầy cà phê'))
-        if (!data?.length) throw new Error(CONFLICT_MSG)
-      } else await insert('coffee_bar', patch, 'Quầy cà phê')
-    }, `Đang dùng ${bag.bean_name}`, onClose)
+    void run(() => pickBag(d, bag), `Đang pha ${bag.bean_name}`, onClose)
   }
 
   return (
