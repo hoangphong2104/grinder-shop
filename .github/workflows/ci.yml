@@ -70,7 +70,7 @@ jobs:
           supabase functions deploy kindle-refresh --project-ref "$SUPABASE_PROJECT_REF" --use-api --yes
           # Token GitHub (chỉ repo kindle-dashboard) chép từ secret repo này sang secret Supabase; chưa có thì function trả not_configured.
           if [ -n "$KINDLE_DISPATCH_TOKEN" ]; then
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" KINDLE_DISPATCH_TOKEN="$KINDLE_DISPATCH_TOKEN"
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --yes KINDLE_DISPATCH_TOKEN="$KINDLE_DISPATCH_TOKEN"
           else
             echo "::notice::Chưa có secret KINDLE_DISPATCH_TOKEN — đổi chế độ Kindle sẽ đợi lượt 15 phút."
           fi
