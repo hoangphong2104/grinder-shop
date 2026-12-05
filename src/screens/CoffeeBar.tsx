@@ -367,6 +367,22 @@ function KindleSection() {
       if ((data as { ok?: boolean } | null)?.ok) toast('Đang vẽ lại Kindle - khoảng 1–2 phút')
     } catch { /* lượt 15 phút vẫn cập nhật */ }
   }
+  // Nút "Cập nhật Kindle ngay": nhờ GitHub vẽ lại ảnh ngay; Kindle đang sạc tự kiểm tra ảnh mới mỗi phút nên hiện sau ~1–2 phút.
+  async function refreshNow() {
+    setBusy(true)
+    try {
+      const { data, error } = await supabase.functions.invoke('kindle-refresh', { body: {} })
+      if (error) throw error
+      const r = data as { ok?: boolean; reason?: string } | null
+      toast(r?.ok ? 'Đang vẽ lại Kindle - khoảng 1–2 phút'
+        : r?.reason === 'not_configured' ? 'Chưa cài token GitHub cho Kindle (README kindle-dashboard)'
+        : 'Không nhờ GitHub vẽ lại được - Kindle vẫn cập nhật trong khoảng 15 phút')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const copy = async () => {
     if (!token) return
     try { await navigator.clipboard.writeText(token); toast('Đã chép token') } catch { toast('Không chép được - chọn và chép tay') }
@@ -392,6 +408,9 @@ function KindleSection() {
             </div>
           </div>
           <p className="hint">Đổi chế độ ⇒ Kindle vẽ lại ngay (khoảng 1–2 phút, cần cài token GitHub - README của kindle-dashboard); các thay đổi khác cập nhật trong khoảng 15 phút.</p>
+          <button className="btn btn-ghost" id="kindle-refresh-now" style={{ alignSelf: 'flex-start' }} disabled={busy || !st.configured}
+            onClick={() => void refreshNow()}>Cập nhật Kindle ngay</button>
+          <p className="hint">Kindle đang cắm sạc sẽ hiện sau khoảng 1–2 phút; chạy pin thì hiện ở lượt 15 phút kế tiếp.</p>
 
           <div className="two ov-two" style={{ alignItems: 'end' }}>
             <label className="f">Mục tiêu lãi tháng (₫)
