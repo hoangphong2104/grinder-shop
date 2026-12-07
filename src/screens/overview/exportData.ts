@@ -8,7 +8,7 @@ import { downloadXlsx, type SheetData } from './xlsx.ts'
 import { lotCodes } from './common.tsx'
 
 const PAY_LABEL = { deposit: 'Cọc', payment: 'Thanh toán', refund: 'Hoàn tiền' } as const
-const TXN_LABEL = { payable: 'Phải trả (lô)', transfer: 'Đã chuyển', adjustment: 'Điều chỉnh' } as const
+const TXN_LABEL = { payable: 'Phải trả (lô)', transfer: 'Đã chuyển', adjustment: 'Điều chỉnh', refund: 'Trung gian hoàn' } as const
 const PAYER_LABEL = { customer: 'Khách trả', shop: 'Shop chịu' } as const
 
 export function exportExcel(d: DbData): void {

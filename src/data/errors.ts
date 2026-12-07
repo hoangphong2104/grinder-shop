@@ -10,6 +10,8 @@ const MSG: Record<string, string> = {
   LOT_ALREADY_RECEIVED: 'Lô đã nhận vào kho.',
   LOT_NOT_RECEIVED: 'Lô chưa nhận vào kho.',
   LOT_CANCELLED: 'Lô đã huỷ.',
+  LOT_NOT_CANCELLED: 'Chỉ ghi trung gian hoàn tiền cho cối đã huỷ.',
+  REFUND_TOO_LARGE: 'Số hoàn lớn hơn số đã chuyển trung gian cho cối này.',
   LOT_ALREADY_PAID: 'Lô đã thanh toán đủ cho trung gian.',
   INVALID_STATUS_TRANSITION: 'Lỡ chuyển nhầm sang Kho VN: mở cối, bấm ⋯ › "Quay lại Kho TQ".',
   NOTHING_TO_REVERT: 'Đang ở bước đầu - không còn bước nào để quay lại.',

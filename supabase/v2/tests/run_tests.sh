@@ -120,6 +120,8 @@ step "016_claude_usage.sql (lần 1 + 2) trên DB cài mới (001 đã gồm CR-
 step "test CR-019 trên DB cài mới"; "${P[@]}" -f "$HERE/24_claude_usage_tests.sql" >>"$LOG" 2>&1
 step "017_reminders.sql (lần 1 + 2) trên DB cài mới (001 đã gồm CR-020 ⇒ không đổi gì)"; "${P[@]}" -f "$V2/017_reminders.sql" >>"$LOG" 2>&1; "${P[@]}" -f "$V2/017_reminders.sql" >>"$LOG" 2>&1
 step "test CR-020 trên DB cài mới"; "${P[@]}" -f "$HERE/25_reminders_tests.sql" >>"$LOG" 2>&1
+step "018_lot_refund.sql (lần 1 + 2) trên DB cài mới (001 đã gồm CR-021 ⇒ không đổi gì)"; "${P[@]}" -f "$V2/018_lot_refund.sql" >>"$LOG" 2>&1; "${P[@]}" -f "$V2/018_lot_refund.sql" >>"$LOG" 2>&1
+step "test CR-021 trên DB cài mới"; "${P[@]}" -f "$HERE/26_lot_refund_tests.sql" >>"$LOG" 2>&1
 
 step "nâng cấp: DB v1 → v2 TRƯỚC CR-003 (fixtures/001_schema_v2_pre003.sql) + dữ liệu"
 "${PSQL[@]}" -d postgres -c "create database grinder_up" >/dev/null
@@ -171,13 +173,15 @@ step "nâng cấp: 016_claude_usage.sql lần 1 + 2"; "${U[@]}" -f "$V2/016_clau
 step "nâng cấp: test CR-019 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/24_claude_usage_tests.sql" >>"$LOG" 2>&1
 step "nâng cấp: 017_reminders.sql lần 1 + 2"; "${U[@]}" -f "$V2/017_reminders.sql" >>"$LOG" 2>&1; "${U[@]}" -f "$V2/017_reminders.sql" >>"$LOG" 2>&1
 step "nâng cấp: test CR-020 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/25_reminders_tests.sql" >>"$LOG" 2>&1
+step "nâng cấp: 018_lot_refund.sql lần 1 + 2"; "${U[@]}" -f "$V2/018_lot_refund.sql" >>"$LOG" 2>&1; "${U[@]}" -f "$V2/018_lot_refund.sql" >>"$LOG" 2>&1
+step "nâng cấp: test CR-021 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/26_lot_refund_tests.sql" >>"$LOG" 2>&1
 
-step "so schema public + private: cài mới (setup-v2) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017"
+step "so schema public + private: cài mới (setup-v2) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018"
 dump() { "$PGBIN/pg_dump" -h "$BASE" -p "$PORT" -U postgres -d "$1" --schema-only --no-owner -n public -n private \
            | grep -vE '^(--|\\restrict|\\unrestrict)' | sed '/^$/d'; }
 dump grinder > "$BASE/schema_fresh.sql"; dump grinder_up > "$BASE/schema_up.sql"
 if [ -s "$BASE/schema_fresh.sql" ] && diff -u "$BASE/schema_fresh.sql" "$BASE/schema_up.sql" >> "$LOG" 2>&1; then
-  echo "PASS: schema giống hệt: cài mới (001 có CR-003 + CR-004 + CR-005 + CR-007 + CR-008 + CR-009 + CR-010 + CR-011 + CR-013 + CR-014 + CR-015 + CR-016 + CR-017 + CR-019 + CR-020) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 ($(wc -l < "$BASE/schema_fresh.sql" | tr -d ' ') dòng pg_dump)" | tee -a "$LOG"
+  echo "PASS: schema giống hệt: cài mới (001 có CR-003 + CR-004 + CR-005 + CR-007 + CR-008 + CR-009 + CR-010 + CR-011 + CR-013 + CR-014 + CR-015 + CR-016 + CR-017 + CR-019 + CR-020 + CR-021) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 ($(wc -l < "$BASE/schema_fresh.sql" | tr -d ' ') dòng pg_dump)" | tee -a "$LOG"
 else
   echo "FAIL: schema cài mới khác v2 cũ + 002 + 003 + 004 + 005 (xem diff trong log)" | tee -a "$LOG"; exit 1
 fi

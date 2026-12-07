@@ -15,12 +15,12 @@ export type PaymentMethodDb = 'transfer' | 'cash' | 'cod'
 export type UnitConditionDb = 'new' | 'like_new' | 'used' | 'defect'
 /** CR-004 v_units.aging_level: ok ≤ aging_warn_days < warn ≤ aging_alert_days < alert. */
 export type AgingLevelDb = 'ok' | 'warn' | 'alert'
-export type TxnKindDb = 'payable' | 'transfer' | 'adjustment'
+export type TxnKindDb = 'payable' | 'transfer' | 'adjustment' | 'refund'
 export type ShipPayerDb = 'customer' | 'shop'
 /** CR-005 sổ quỹ: chiều tiền + loại bút toán (5 loại đầu tự sinh - chỉ đọc; 4 loại sau ghi tay). */
 export type CashDirectionDb = 'in' | 'out'
 export type CashKindDb = 'customer_payment' | 'customer_refund' | 'intermediary' | 'ship_shop' | 'return_ship'
-  | 'expense' | 'capital_in' | 'capital_out' | 'adjustment' | 'local_ship' | 'order_fee'
+  | 'expense' | 'capital_in' | 'capital_out' | 'adjustment' | 'local_ship' | 'order_fee' | 'intermediary_refund'
 
 interface Row { id: string; user_id: string; created_at: string; updated_at: string; version: number }
 export interface ModelRow extends Row { name: string; brand: string; image_path: string | null; aliases: string[]; code_prefix: string; default_list_price_vnd: number | null; low_stock_threshold: number; next_seq: number; is_active: boolean; sort_order: number }
