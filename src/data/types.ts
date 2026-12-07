@@ -43,7 +43,8 @@ export interface CustomerRow extends Row { fb_name: string; fb_url: string | nul
 export interface OrderRow extends Row { customer_id: string; order_date: string; status: OrderStatusDb; tracking_no: string | null; ship_fee_vnd: number; ship_fee_payer: ShipPayerDb; shipped_at: string | null; completed_at: string | null; completion_forced: boolean; cancelled_at: string | null; note: string | null
   /** CR-004 COD hãng ship thu hộ (ship_order p_cod_amount_vnd / set_order_cod) */ cod_amount_vnd: number
   /** CR-004 Hoàn hàng (return_order) */ returned_at: string | null; return_ship_fee_vnd: number; keep_deposit: boolean; return_note: string | null
-  /** CR-011 phí COD / phí khác shop chịu (set_order_fee; ship_order có COD tự điền mặc định) */ fee_vnd: number }
+  /** CR-011 phí COD / phí khác shop chịu (set_order_fee; CR-022 hỏi khi ghi nhận tiền COD) */ fee_vnd: number
+  /** CR-022 cách giao: gửi vận chuyển (có mã vận đơn) / tự giao (không cần) */ delivery_method?: 'carrier' | 'self' }
 /** cancelled = dòng đã nhả chiếc (đơn huỷ hoặc Hoàn hàng). */
 export interface OrderLineRow extends Row { order_id: string; line_no: number; unit_id: string; unit_price_vnd: number; cancelled: boolean }
 export interface PaymentRow extends Row { order_id: string; paid_at: string; kind: PaymentKindDb; amount_vnd: number; note: string | null; /** CR-004, ghi trực tiếp được */ method: PaymentMethodDb }

@@ -28,6 +28,8 @@
 --   kindle_snapshot.reminders cho Kindle.
 -- Gộp thêm CR-021 (018_lot_refund.sql): huỷ cối đã trả trung gian ⇒ ghi trung gian hoàn tiền (intermediary_txns 'refund',
 --   sổ quỹ 'intermediary_refund', refund_lot); v_lot_summary.paid_vnd / v_intermediary_balance trừ khoản hoàn.
+-- Gộp thêm CR-022 (019_delivery_cod_fee.sql): orders.delivery_method (gửi vận chuyển / tự giao); ship_order không tự
+--   trừ phí COD (phí hỏi khi ghi nhận tiền COD).
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -350,6 +352,7 @@ create table public.orders (
   keep_deposit       boolean not null default false,                             -- hoàn hàng: shop giữ cọc
   return_note        text check (length(return_note) <= 1000),
   fee_vnd            bigint not null default 0 check (fee_vnd >= 0),            -- CR-011: phí COD / phí khác shop chịu
+  delivery_method    text not null default 'carrier' check (delivery_method in ('carrier','self')),  -- CR-022: gửi vận chuyển / tự giao
   unique (id, user_id),
   foreign key (customer_id, user_id) references public.customers (id, user_id) on delete restrict,  -- BR-14
   constraint orders_shipped_has_date check (status not in ('shipped','completed','returned') or shipped_at is not null),
@@ -527,7 +530,7 @@ grant select, insert, update, delete on public.customers to authenticated;
 -- Giao dịch: chỉ đọc (+ ghi chú lô / đơn); mọi thay đổi khác qua RPC
 grant select on public.lots, public.units, public.orders, public.order_lines to authenticated;
 grant update (note) on public.lots to authenticated;
-grant update (note, tracking_no) on public.orders to authenticated;
+grant update (note, tracking_no, delivery_method) on public.orders to authenticated;   -- CR-022 delivery_method
 
 grant select, delete on public.intermediary_txns to authenticated;
 grant insert (txn_date, kind, amount_vnd, note) on public.intermediary_txns to authenticated;
@@ -2142,11 +2145,7 @@ begin
          tracking_no = coalesce(nullif(btrim(p_tracking_no), ''), tracking_no),
          cod_amount_vnd = coalesce(p_cod_amount_vnd, cod_amount_vnd)
    where id = p_order_id;
-  -- CR-011: đơn có COD mà chưa có phí ⇒ phí COD mặc định trong Cài đặt
-  update public.orders o
-     set fee_vnd = (select st.default_cod_fee_vnd from public.settings st where st.user_id = v_uid)
-   where o.id = p_order_id and o.cod_amount_vnd > 0 and o.fee_vnd = 0
-     and coalesce((select st.default_cod_fee_vnd from public.settings st where st.user_id = v_uid), 0) > 0;
+  -- CR-022: không tự trừ phí COD lúc gửi nữa - app hỏi phí rút tiền COD khi ghi nhận tiền COD (set_order_fee)
 
   return jsonb_build_object('order_id', p_order_id, 'status', 'shipped',
                             'shipped_at', (select shipped_at from public.orders where id = p_order_id),

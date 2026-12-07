@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData, useStore } from '../data/store.tsx'
 import { errorMessage } from '../data/errors.ts'
+import { supabase } from '../lib/supabase.ts'
 import type { DbData, OrderStatusDb, PaymentMethodDb, ShipPayerDb, UnitViewRow } from '../data/types.ts'
 import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Shell } from '../ui/Shell.tsx'
@@ -21,6 +22,8 @@ interface Draft {
   lines: LineDraft[]; shipFee: string; shipPayer: ShipPayerDb; deposit: string; date: string; note: string
   /** CR-004: hình thức khoản cọc (save_order p_order.deposit_method) */
   depMethod: Exclude<PaymentMethodDb, 'cod'>
+  /** CR-022 cách giao: gửi vận chuyển / tự giao (giao tận tay, tự ship) */
+  delivery: 'carrier' | 'self'
 }
 type Errs = Partial<Record<string, string>>
 const LOCKED_MSG: Partial<Record<OrderStatusDb, string>> = {
@@ -38,7 +41,7 @@ function initDraft(d: DbData, orderId: string | null, presetCust: string | null,
     return {
       custId: o.customer_id, newName: '', newFb: '', newPhone: '', newAddr: '',
       lines: d.orderLines.filter((x) => x.order_id === o.id && !x.cancelled).map((x) => ({ unitId: x.unit_id, price: fmt(x.unit_price_vnd) })),
-      shipFee: o.ship_fee_vnd ? fmt(o.ship_fee_vnd) : '', shipPayer: o.ship_fee_payer, deposit: '', date: o.order_date, note: o.note ?? '', depMethod: 'transfer',
+      shipFee: o.ship_fee_vnd ? fmt(o.ship_fee_vnd) : '', shipPayer: o.ship_fee_payer, deposit: '', date: o.order_date, note: o.note ?? '', depMethod: 'transfer', delivery: o.delivery_method ?? 'carrier',
     }
   }
   const cust = presetCust && d.customers.some((c) => c.id === presetCust && !c.is_hidden) ? presetCust : ''
@@ -46,7 +49,7 @@ function initDraft(d: DbData, orderId: string | null, presetCust: string | null,
   const u = presetUnit ? d.unitView.find((x) => x.unit_id === presetUnit && (x.status === 'in_stock' || x.status === 'incoming')) : undefined
   return {
     custId: cust, newName: '', newFb: '', newPhone: '', newAddr: '',
-    lines: u ? [{ unitId: u.unit_id, price: u.list_price_vnd != null ? fmt(u.list_price_vnd) : '' }] : [], shipFee: '', shipPayer: d.settings?.default_ship_fee_payer ?? 'customer', deposit: '', date: todayVn(), note: '', depMethod: 'transfer',
+    lines: u ? [{ unitId: u.unit_id, price: u.list_price_vnd != null ? fmt(u.list_price_vnd) : '' }] : [], shipFee: '', shipPayer: d.settings?.default_ship_fee_payer ?? 'customer', deposit: '', date: todayVn(), note: '', depMethod: 'transfer', delivery: 'carrier',
   }
 }
 
@@ -59,7 +62,7 @@ export default function OrderNew() {
 function OrderForm({ editId }: { editId: string | null }) {
   const [sp] = useSearchParams()
   const d = useData()
-  const { rpc } = useStore()
+  const { rpc, reload } = useStore()
   const toast = useToast()
   const nav = useNavigate()
   const lk = useMemo(() => makeLookup(d), [d])
@@ -175,6 +178,12 @@ function OrderForm({ editId }: { editId: string | null }) {
         p_lines: rows.map((r) => ({ unit_id: r.l.unitId, unit_price_vnd: r.price })),
         p_expected_version: order?.version ?? null,
       })
+      // CR-022 cách giao: cột ghi thẳng (grant update delivery_method), không qua save_order
+      if (f.delivery !== (order?.delivery_method ?? 'carrier')) {
+        const { error } = await supabase.from('orders').update({ delivery_method: f.delivery }).eq('id', res.order_id)
+        if (error) throw new Error(errorMessage(error))
+        await reload()
+      }
       const code = editId ? d.orderCode[editId] : `D-${String(d.orders.length + 1).padStart(3, '0')}`
       toast(`Đã lưu ${code}, ${ORDER_LABEL[res.status]}${!editId && dep > 0 ? `, cọc ${vnd(dep)}` : ''}`)
       nav(`/don/${res.order_id}`, { replace: true })
@@ -249,6 +258,14 @@ function OrderForm({ editId }: { editId: string | null }) {
         )}
 
         <p className="section-title full">Ship & tiền</p>
+        <div className="f full">
+          <span className="small muted" id="o-deliv-l">Cách giao</span>
+          <div className="seg" id="o-deliv" role="group" aria-labelledby="o-deliv-l" style={{ justifyContent: 'flex-start' }}>
+            <button type="button" aria-pressed={f.delivery === 'carrier'} onClick={() => set('delivery', 'carrier')}>Gửi vận chuyển</button>
+            <button type="button" aria-pressed={f.delivery === 'self'} onClick={() => set('delivery', 'self')}>Tự giao / tự ship</button>
+          </div>
+          <span className="hint">{f.delivery === 'carrier' ? 'Qua hãng ship: lúc gửi ghi mã vận đơn (nếu có), COD.' : 'Không cần mã vận đơn - lúc giao chỉ ghi nhận tiền khách trả.'}</span>
+        </div>
         <label className="f" htmlFor="o-ship">Phí ship trong VN
           <MoneyInput className="input money" id="o-ship" value={f.shipFee} onValue={(v) => set('shipFee', v)} placeholder="0" aria-invalid={!!errs['o-ship']} />
           <Err k="o-ship" />

@@ -23,7 +23,16 @@ select id as u2 from public.units where lot_id = :'la' order by code desc limit 
 select x->>'order_id' as o1 from (select public.save_order(null, jsonb_build_object('customer_id', :'cu', 'order_date', :'d2', 'ship_fee_vnd', 0, 'ship_fee_payer', 'customer'),
     jsonb_build_array(jsonb_build_object('unit_id', :'u1', 'unit_price_vnd', 5000000))) x) s \gset
 select public.ship_order(:'o1', null, :'d2'::date, null, 5000000);
+-- CR-022 (019): gửi COD không tự trừ phí nữa (app hỏi phí khi ghi nhận tiền COD) ⇒ đặt tay 5.500 để phần sau giữ nguyên
+-- (theo bản ship_order đang cài: chạy lại 010 trên DB cài mới sẽ đưa bản cũ tự điền phí trở lại)
+select position('default_cod_fee_vnd' in p.prosrc) = 0 as cr022 from pg_proc p
+ where p.oid = 'public.ship_order(uuid, text, date, int, bigint)'::regprocedure \gset
+\if :cr022
+select t.eq((select fee_vnd from public.orders where id = :'o1'), 0::bigint, 'CR-022: gửi có COD ⇒ KHÔNG tự trừ phí');
+select public.set_order_fee(:'o1', 5500);
+\else
 select t.eq((select fee_vnd from public.orders where id = :'o1'), 5500::bigint, 'CR-011: gửi có COD ⇒ phí COD mặc định');
+\endif
 select t.eq((select profit_vnd from public.v_order_summary where order_id = :'o1'), (5000000 - 3600000 - 5500)::bigint, 'CR-011: phí trừ vào lãi đơn');
 select t.eq((select amount_vnd || '/' || direction || '/' || entry_date from public.cash_entries where order_id = :'o1' and kind = 'order_fee'),
             '5500/out/' || :'d2', 'CR-011: bút toán phí đơn (tiền ra, ngày gửi)');

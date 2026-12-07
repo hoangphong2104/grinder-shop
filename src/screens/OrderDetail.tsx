@@ -202,6 +202,7 @@ function OrderDetailView({ id }: { id: string }) {
             <dt>Ngày đơn</dt><dd>{dmy(o.order_date)}</dd>
             <dt>Ngày gửi</dt><dd>{dmy(o.shipped_at)}</dd>
             {returned && <><dt>Hoàn hàng</dt><dd>{dmy(o.returned_at)}{o.return_ship_fee_vnd > 0 ? `, ship về ${vnd(o.return_ship_fee_vnd)}` : ''}{o.return_note ? <span className="small muted">, {o.return_note}</span> : null}</dd></>}
+            <dt>Cách giao</dt><dd>{o.delivery_method === 'self' ? 'Tự giao / tự ship' : 'Gửi vận chuyển'}</dd>
             <dt>Mã vận đơn</dt><dd>{o.tracking_no || '-'}</dd>
             <dt>Ghi chú</dt><dd className="small">{o.note || '-'}</dd>
           </dl>
@@ -271,7 +272,7 @@ function OrderDetailView({ id }: { id: string }) {
         </Sheet>
       )}
       {sheet === 'ship' && (
-        <ShipSheet onClose={close} busy={busy} tracking={o.tracking_no ?? ''} codFee={o.fee_vnd > 0 ? 0 : d.settings?.default_cod_fee_vnd ?? 0}
+        <ShipSheet onClose={close} busy={busy} tracking={o.tracking_no ?? ''} self={o.delivery_method === 'self'}
           shortText={notIn.length ? notInText : ''} codes={codesAll} due={Math.max(due, 0)}
           onOk={(tracking, date, cod) => run(() => rpc('ship_order', { p_order_id: o.id, p_tracking_no: tracking || null, p_shipped_at: date || null, p_expected_version: o.version, p_cod_amount_vnd: cod }),
             `${code}, Vận chuyển tới khách${cod > 0 ? `, COD ${tr(cod)}` : ''}${profit.value != null ? `, lãi ${profitStr(profit.value, false, true)}` : ''}`)}
@@ -332,11 +333,18 @@ function OrderDetailView({ id }: { id: string }) {
           prefill={closedMoney ? s.refund_due_vnd : s.cod_pending_vnd > 0 ? s.cod_pending_vnd : Math.abs(due)}
           defaultKind={closedMoney || due < 0 ? 'refund' : 'payment'}
           defaultMethod={!closedMoney && s.cod_pending_vnd > 0 ? 'cod' : 'transfer'}
-          onOk={(amount, kind, method, date, note) => run(async () => {
+          codFee={o.fee_vnd > 0 ? o.fee_vnd : d.settings?.default_cod_fee_vnd ?? 0}
+          onOk={(amount, kind, method, date, note, codFee) => run(async () => {
             const { error } = await supabase.from('payments').insert({ order_id: o.id, paid_at: date, kind, method, amount_vnd: amount, note: note || null })
             if (error) throw new Error(errorMessage(error))
+            // CR-022: phí rút tiền COD chỉ ghi khi nhận tiền COD (đã xác nhận số tiền)
+            if (method === 'cod' && codFee != null && codFee !== o.fee_vnd) {
+              await reload()
+              const { data: fresh } = await supabase.from('orders').select('version').eq('id', o.id).single()
+              await rpc('set_order_fee', { p_order_id: o.id, p_fee_vnd: codFee, p_expected_version: fresh?.version ?? null })
+            }
             await reload()
-          }, `Đã ghi ${PAY_LABEL[kind].toLowerCase()} ${vnd(amount)}, ${PAY_METHOD_LABEL[method].toLowerCase()}`)} />
+          }, `Đã ghi ${PAY_LABEL[kind].toLowerCase()} ${vnd(amount)}, ${PAY_METHOD_LABEL[method].toLowerCase()}${method === 'cod' && codFee ? `, phí rút COD ${vnd(codFee)}` : ''}`)} />
       )}
       {sheet === 'info' && (
         <InfoSheet onClose={close} busy={busy} tracking={o.tracking_no ?? ''} note={o.note ?? ''} version={o.version}
@@ -392,12 +400,12 @@ function OrderDetailView({ id }: { id: string }) {
   )
 }
 
-function ShipSheet({ onClose, onOk, onDirect, busy, tracking, shortText, codes, due, codFee }: {
+function ShipSheet({ onClose, onOk, onDirect, busy, tracking, shortText, codes, due, self }: {
   onClose: () => void; onOk: (tracking: string, date: string, cod: number) => void; busy: boolean; tracking: string; shortText: string; codes: string; due: number
   /** Giao tận tay - collect = cách thu nốt tiền khi giao (null = chưa thu). */ onDirect: (date: string, collect: 'cash' | 'transfer' | null) => void
-  /** CR-011 phí rút tiền COD mặc định sẽ tự điền khi có COD (0 = không / đơn đã có phí) */ codFee: number
+  /** CR-022 đơn chọn "Tự giao" lúc tạo ⇒ mở sẵn Giao tận tay */ self: boolean
 }) {
-  const [direct, setDirect] = useState(false)
+  const [direct, setDirect] = useState(self)
   const [collect, setCollect] = useState<'cash' | 'transfer' | null>(due > 0 ? 'cash' : null)
   const [tk, setTk] = useState(tracking)
   const [date, setDate] = useState(todayVn())
@@ -445,7 +453,7 @@ function ShipSheet({ onClose, onOk, onDirect, busy, tracking, shortText, codes, 
         <span className="hint">
           {codN != null && codN > due ? `Lớn hơn số còn phải thu (${vnd(due)}) - kiểm tra lại. ` : ''}
           Còn phải thu {vnd(due)}. Để 0 nếu khách đã chuyển khoản đủ.
-          {codN != null && codN > 0 && codFee > 0 ? ` Có COD ⇒ tự trừ phí rút tiền COD ${vnd(codFee)} vào lãi (sửa ở ⋯ › Phí đơn).` : ''}
+          {codN != null && codN > 0 ? ' Phí rút tiền COD hỏi lúc ghi nhận tiền COD về.' : ''}
         </span>
       </label>
       <label className="f" htmlFor="sh-date">Ngày gửi<input className="input" id="sh-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
@@ -579,10 +587,12 @@ function ReturnSheet({ onClose, onOk, busy, codes, paid, deposit, codPending, sh
   )
 }
 
-function PaySheet({ onClose, onOk, busy, prefill, defaultKind, defaultMethod, refundOnly }: {
-  onClose: () => void; onOk: (amount: number, kind: PaymentKindDb, method: PaymentMethodDb, date: string, note: string) => void
+function PaySheet({ onClose, onOk, busy, prefill, defaultKind, defaultMethod, refundOnly, codFee }: {
+  onClose: () => void; onOk: (amount: number, kind: PaymentKindDb, method: PaymentMethodDb, date: string, note: string, codFee: number | null) => void
   busy: boolean; prefill: number; defaultKind: PaymentKindDb; defaultMethod: PaymentMethodDb; refundOnly: boolean
+  /** CR-022 phí rút tiền COD gợi ý (phí đơn đang có, không thì mặc định Cài đặt) - hỏi xác nhận khi ghi nhận tiền COD */ codFee: number
 }) {
+  const [fee, setFee] = useState(fmt(codFee))
   const [amt, setAmt] = useState(fmt(prefill))
   const [kind, setKindRaw] = useState<PaymentKindDb>(defaultKind)
   const [method, setMethod] = useState<PaymentMethodDb>(defaultKind === 'payment' ? defaultMethod : 'transfer')
@@ -597,8 +607,10 @@ function PaySheet({ onClose, onOk, busy, prefill, defaultKind, defaultMethod, re
     const a = parseNum(amt)
     if (a == null || a <= 0 || !Number.isInteger(a)) { setErr('Nhập số tiền lớn hơn 0 (đồng, số nguyên).'); return }
     if (!date) { setErr('Chọn ngày thu.'); return }
+    const feeN = method === 'cod' ? (fee.trim() ? parseNum(fee) : 0) : null
+    if (feeN != null && (feeN < 0 || !Number.isInteger(feeN))) { setErr('Phí rút tiền COD là số đồng ≥ 0.'); return }
     setErr(null)
-    onOk(a, kind, method, date, note.trim())
+    onOk(a, kind, method, date, note.trim(), feeN)
   }
   return (
     <Sheet title={refundOnly ? 'Ghi hoàn tiền' : 'Ghi thu tiền'} onClose={onClose}
@@ -621,6 +633,12 @@ function PaySheet({ onClose, onOk, busy, prefill, defaultKind, defaultMethod, re
       {kind === 'refund' && <p className="hint">Hoàn tiền trừ vào số đã thu của đơn.</p>}
       <p className="hint">Khoản này tự ghi vào Sổ quỹ ({kind === 'refund' ? 'tiền ra' : 'tiền vào'}) - không cần ghi thêm.</p>
       {method === 'cod' && <p className="hint">Tiền hãng ship chuyển về sau khi giao - trừ vào “COD chờ về”.</p>}
+      {method === 'cod' && (
+        <label className="f" htmlFor="p-codfee">Phí rút tiền COD có đúng {fee.trim() ? `${fee} ₫` : '0 ₫'} không?
+          <MoneyInput className="input money" id="p-codfee" value={fee} onValue={(v) => setFee(v)} placeholder="0" />
+          <span className="hint">Trừ vào lãi đơn và ghi chi ở Sổ quỹ. Sửa nếu khác, để 0 nếu không mất phí.</span>
+        </label>
+      )}
       <label className="f" htmlFor="p-date">Ngày<input className="input" id="p-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <label className="f" htmlFor="p-note">Ghi chú<input className="input" id="p-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={method === 'cod' ? 'VD: GHN đối soát 25/10' : 'VD: CK Vietcombank'} maxLength={1000} /></label>
     </Sheet>
