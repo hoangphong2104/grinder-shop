@@ -46,6 +46,12 @@ export function findSettings(d: DbData, grinderName: string, bean: string): Grin
 }
 
 /** Cỡ xay đã lưu cho loại hạt + cách pha trên các cối còn ở quầy (cối tay trước). brew rỗng = Espresso. */
+/** Tên cối hiển thị ở thẻ Đang pha: bỏ mã cối trong kho ("M47P-001 Kinu M47 Phoenix" ⇒ "Kinu M47 Phoenix"). */
+export function grinderLabel(d: DbData, g: BarGrinderRow): string {
+  const model = g.unit_id ? d.unitView.find((u) => u.unit_id === g.unit_id)?.model_name : undefined
+  return model || g.name.replace(/^[A-Z0-9]{1,8}-\d{2,4}\s+/, '').trim() || g.name
+}
+
 export function grindsFor(d: DbData, bean: string, brew: string) {
   if (!norm(bean)) return []
   return activeGrinders(d).flatMap((g) => (d.grindSettings ?? [])

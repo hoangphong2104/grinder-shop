@@ -15,7 +15,7 @@ import { dmy, parseNum, todayVn, vnd } from '../ui/format.ts'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
 import { Shell } from '../ui/Shell.tsx'
 import { updateVersioned, useDesk, writeError } from './overview/common.tsx'
-import { BagsSection, GrindersSection, KIND_LABEL, activeGrinders, grindsFor, pickBag, settingBean, writeBar } from './coffee/CoffeeLog.tsx'
+import { BagsSection, GrindersSection, KIND_LABEL, activeGrinders, grinderLabel, grindsFor, pickBag, settingBean, writeBar } from './coffee/CoffeeLog.tsx'
 import '../styles/orders.css'
 
 /** Cách pha của quầy: nhãn (khớp grind_settings.brew) + tiền tố cột công thức (espresso = cột cũ dose_g / yield_g / time_s / temp_c). */
@@ -109,7 +109,7 @@ export default function CoffeeBar() {
                   <button type="button" className="cb-bw" onClick={() => setPop({ kind: 'recipe', tab: k })}>{label}</button>
                   <button type="button" className="cb-rc" onClick={() => setPop({ kind: 'recipe', tab: k })}>{rt ?? <span className="muted">chưa đặt công thức</span>}</button>
                   <button type="button" className="cb-gr" onClick={() => setPop({ kind: 'grind', tab: k })}>
-                    {gs.length ? gs.map(({ g, s }) => `${g.name} ${s.setting}`).join(' · ') : <span className="muted">{cur.name ? 'chưa lưu cỡ xay' : ''}</span>}
+                    {gs.length ? gs.map(({ g, s }) => <span key={g.id} className="cb-g1">{grinderLabel(d, g)} <span className="muted">cỡ</span> {s.setting}</span>) : <span className="muted">{cur.name ? 'chưa lưu cỡ xay' : ''}</span>}
                   </button>
                 </div>
               )
