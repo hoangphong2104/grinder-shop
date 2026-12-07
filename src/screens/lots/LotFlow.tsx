@@ -9,7 +9,7 @@ import type { LotRow, UnitConditionDb, UnitViewRow } from '../../data/types.ts'
 import { Sheet, useToast } from '../../ui/feedback.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { CONDITION_LABEL, CONDITION_ORDER, LOT_LABEL } from '../../ui/status.tsx'
-import { cny, dmy, parseNum, pct, todayVn, vnd } from '../../ui/format.ts'
+import { cny, dmy, parseNum, pct, todayVn, tr, vnd } from '../../ui/format.ts'
 import { autoUnitCost } from '../../domain/index.ts'
 import { codesText, lotFeePct, nextStatus, unitsOfLot } from './common.tsx'
 import { errText, RpcError, useRpcDetail } from './rpc.ts'
@@ -319,13 +319,26 @@ function CancelSheet({ lotId, onClose }: { lotId: string; onClose: () => void })
   const [err, setErr] = useState<string | null>(null)
   const [blocked, setBlocked] = useState<ReservedDetail | null>(null)
   const [sending, setSending] = useState(false)
+  // CR-021: cối đã trả trung gian ⇒ hỏi trung gian đã hoàn tiền chưa (hoàn ⇒ refund_lot sau khi huỷ: tiền vào Sổ quỹ)
+  const paid = Math.max(d.lotSummary.find((x) => x.lot_id === lotId)?.paid_vnd ?? 0, 0)
+  const [refund, setRefund] = useState<'yes' | 'no' | null>(null)
+  const [refundAmt, setRefundAmt] = useState(String(paid))
+  const [refundDate, setRefundDate] = useState(todayVn())
   if (!l) return null
   const code = lotName(d, l.id)
   const submit = async () => {
+    const amt = refund === 'yes' ? parseNum(refundAmt) : null
+    if (paid > 0 && !refund) { setErr('Chọn trung gian đã hoàn tiền hay chưa.'); return }
+    if (refund === 'yes' && (amt == null || amt <= 0 || amt > paid)) { setErr(`Số tiền hoàn từ 1 ₫ tới ${vnd(paid)}.`); return }
     setErr(null); setBlocked(null); setSending(true)
     try {
       await call('cancel_lot', { p_lot_id: l.id, p_expected_version: l.version })
-      toast('Đã huỷ ' + code)
+      if (refund === 'yes' && amt) {
+        try {
+          await call('refund_lot', { p_lot_id: l.id, p_amount_vnd: amt, p_paid_at: refundDate, p_note: null })
+          toast(`Đã huỷ ${code}, trung gian hoàn ${tr(amt)}`)
+        } catch (e) { toast(`Đã huỷ ${code} nhưng chưa ghi được hoàn tiền: ${errText(e)} - ghi lại ở trang cối`) }
+      } else toast('Đã huỷ ' + code)
       onClose()
     } catch (e) {
       if (e instanceof RpcError && e.code === 'LOT_HAS_RESERVED_UNITS') {
@@ -344,7 +357,25 @@ function CancelSheet({ lotId, onClose }: { lotId: string; onClose: () => void })
   return (
     <Sheet title="Huỷ lô?" onClose={onClose}
       footer={blocked ? undefined : <button className="btn btn-danger btn-block" disabled={sending} onClick={submit}>{sending ? <><span className="spin" /> Đang huỷ…</> : 'Huỷ cối'}</button>}>
-      {!blocked && <p className="muted" style={{ textAlign: 'center', margin: 0 }}>{code} sẽ chuyển Huỷ - không tính vào hàng đang về và công nợ trung gian. Không hoàn tác được.</p>}
+      {!blocked && <p className="muted" style={{ textAlign: 'center', margin: 0 }}>{code} sẽ chuyển Huỷ - không tính vào hàng đang về và công nợ trung gian. Lỡ tay thì khôi phục ở trang cối.</p>}
+      {!blocked && paid > 0 && (
+        <>
+          <p className="section-title" style={{ margin: 0 }}>Đã chuyển trung gian {vnd(paid)} - trung gian hoàn tiền chưa?</p>
+          <div className="chips" role="radiogroup" aria-label="Trung gian hoàn tiền">
+            <button type="button" className="chip" role="radio" id="cancel-refund-yes" aria-checked={refund === 'yes'} aria-pressed={refund === 'yes'} onClick={() => setRefund('yes')}>Đã hoàn tiền</button>
+            <button type="button" className="chip" role="radio" id="cancel-refund-no" aria-checked={refund === 'no'} aria-pressed={refund === 'no'} onClick={() => setRefund('no')}>Chưa / giữ trừ lần sau</button>
+          </div>
+          {refund === 'yes' && (
+            <div className="two">
+              <label className="f">Số tiền hoàn (₫)<MoneyInput className="input money" id="cancel-refund-amt" value={refundAmt} onValue={setRefundAmt} /></label>
+              <label className="f">Ngày nhận<input className="input" id="cancel-refund-date" type="date" max={todayVn()} value={refundDate} onChange={(e) => setRefundDate(e.target.value)} /></label>
+            </div>
+          )}
+          <p className="hint">{refund === 'yes' ? 'Tiền hoàn vào Sổ quỹ, công nợ trung gian không bị "trả dư".'
+            : refund === 'no' ? `${vnd(paid)} thành tiền trả trước cho trung gian ("trả dư"), tự trừ vào cối mua sau.`
+            : 'Chọn để Sổ quỹ và công nợ trung gian khớp tiền thật.'}</p>
+        </>
+      )}
       {blocked && (
         <>
           <div className="warn-box"><Icon name="warn" size={18} /><span>Chưa huỷ được {code}: có chiếc đang được giữ cho đơn{blocked.unit_codes?.length ? ` (${codesText(blocked.unit_codes, 6)})` : ''}. Đổi chiếc trong đơn hoặc huỷ đơn trước, rồi huỷ lô.</span></div>

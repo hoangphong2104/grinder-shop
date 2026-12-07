@@ -255,9 +255,10 @@ export type CashKind =
   | 'capital_out'
   | 'adjustment'
   | 'local_ship'
-  | 'order_fee';
+  | 'order_fee'
+  | 'intermediary_refund';
 
-export const AUTO_CASH_KINDS: readonly CashKind[] = ['customer_payment', 'customer_refund', 'intermediary', 'ship_shop', 'return_ship', 'local_ship', 'order_fee'];
+export const AUTO_CASH_KINDS: readonly CashKind[] = ['customer_payment', 'customer_refund', 'intermediary', 'ship_shop', 'return_ship', 'local_ship', 'order_fee', 'intermediary_refund'];
 export const MANUAL_CASH_KINDS: readonly CashKind[] = ['expense', 'capital_in', 'capital_out', 'adjustment'];
 
 export const CASH_KIND_LABEL: Readonly<Record<CashKind, string>> = {
@@ -272,6 +273,7 @@ export const CASH_KIND_LABEL: Readonly<Record<CashKind, string>> = {
   adjustment: 'Điều chỉnh',
   local_ship: 'Ship kho VN → Lumi',
   order_fee: 'Phí rút tiền COD / phí đơn',
+  intermediary_refund: 'Trung gian hoàn tiền',
 };
 
 /** One cash-book line. `amount` > 0; the direction gives the sign. */

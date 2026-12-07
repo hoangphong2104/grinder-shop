@@ -26,6 +26,10 @@
 --   (kindle_set_claude_usage, token Kindle), kindle_snapshot.claude_usage cho Kindle.
 -- Gộp thêm CR-020 (017_reminders.sql): Lời nhắc iPhone do phím tắt gửi lên (kindle_set_reminders, token Kindle),
 --   kindle_snapshot.reminders cho Kindle.
+-- Gộp thêm CR-021 (018_lot_refund.sql): huỷ cối đã trả trung gian ⇒ ghi trung gian hoàn tiền (intermediary_txns 'refund',
+--   sổ quỹ 'intermediary_refund', refund_lot); v_lot_summary.paid_vnd / v_intermediary_balance trừ khoản hoàn.
+-- Gộp thêm CR-022 (019_delivery_cod_fee.sql): orders.delivery_method (gửi vận chuyển / tự giao); ship_order không tự
+--   trừ phí COD (phí hỏi khi ghi nhận tiền COD).
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -291,7 +295,7 @@ create table public.intermediary_txns (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
   txn_date    date not null default private.today_vn(),
-  kind        text not null check (kind in ('payable','transfer','adjustment')),
+  kind        text not null check (kind in ('payable','transfer','adjustment','refund')),   -- CR-021 refund: trung gian hoàn tiền cối huỷ
   amount_vnd  bigint not null,
   lot_id      uuid,
   note        text check (length(note) <= 1000),
@@ -299,7 +303,7 @@ create table public.intermediary_txns (
   updated_at  timestamptz not null default now(),
   version     int not null default 1,
   foreign key (lot_id, user_id) references public.lots (id, user_id) on delete cascade,
-  constraint itx_lot_by_kind check (kind = 'transfer' or (kind = 'payable') = (lot_id is not null)),   -- CR-005: Đã chuyển gắn lô tuỳ ý
+  constraint itx_lot_by_kind check (kind = 'transfer' or (kind in ('payable','refund')) = (lot_id is not null)),   -- CR-005: Đã chuyển gắn lô tuỳ ý; CR-021 hoàn tiền luôn gắn cối
   constraint itx_sign check (kind = 'adjustment' or amount_vnd >= 0),
   is_cn_ship  boolean not null default false                                   -- CR-013: tất toán ship TQ → VN (settle_cn_ship)
 );
@@ -348,6 +352,7 @@ create table public.orders (
   keep_deposit       boolean not null default false,                             -- hoàn hàng: shop giữ cọc
   return_note        text check (length(return_note) <= 1000),
   fee_vnd            bigint not null default 0 check (fee_vnd >= 0),            -- CR-011: phí COD / phí khác shop chịu
+  delivery_method    text not null default 'carrier' check (delivery_method in ('carrier','self')),  -- CR-022: gửi vận chuyển / tự giao
   unique (id, user_id),
   foreign key (customer_id, user_id) references public.customers (id, user_id) on delete restrict,  -- BR-14
   constraint orders_shipped_has_date check (status not in ('shipped','completed','returned') or shipped_at is not null),
@@ -455,7 +460,8 @@ create table public.cash_entries (
   direction         text not null check (direction in ('in','out')),
   amount_vnd        bigint not null check (amount_vnd > 0),
   kind              text not null check (kind in ('customer_payment','customer_refund','intermediary','ship_shop','return_ship',
-                                                  'expense','capital_in','capital_out','adjustment','local_ship','order_fee')),
+                                                  'expense','capital_in','capital_out','adjustment','local_ship','order_fee',
+                                                  'intermediary_refund')),
   expense_category  text check (length(btrim(expense_category)) between 1 and 60),
   note              text check (length(note) <= 1000),
   payment_id        uuid references public.payments(id) on delete cascade,
@@ -467,14 +473,15 @@ create table public.cash_entries (
   updated_at        timestamptz not null default now(),
   version           int not null default 1,
   constraint cash_kind_direction check (
-    (kind in ('customer_payment','capital_in') and direction = 'in')
+    (kind in ('customer_payment','capital_in','intermediary_refund') and direction = 'in')
     or (kind in ('customer_refund','intermediary','ship_shop','return_ship','expense','capital_out','local_ship','order_fee') and direction = 'out')
     or kind = 'adjustment'),
-  constraint cash_auto_kind check (is_auto = (kind in ('customer_payment','customer_refund','intermediary','ship_shop','return_ship','local_ship','order_fee'))),
+  constraint cash_auto_kind check (is_auto = (kind in ('customer_payment','customer_refund','intermediary','ship_shop','return_ship','local_ship','order_fee',
+                                                       'intermediary_refund'))),
   constraint cash_expense_category check (kind = 'expense' or expense_category is null),
   constraint cash_auto_source check (
     (kind not in ('customer_payment','customer_refund') or payment_id is not null)
-    and (kind <> 'intermediary' or txn_id is not null)
+    and (kind not in ('intermediary','intermediary_refund') or txn_id is not null)
     and (kind not in ('ship_shop','return_ship','order_fee') or order_id is not null)
     and (kind <> 'local_ship' or lot_id is not null)),
   constraint cash_manual_no_source check (is_auto or (payment_id is null and txn_id is null and order_id is null and lot_id is null))
@@ -523,7 +530,7 @@ grant select, insert, update, delete on public.customers to authenticated;
 -- Giao dịch: chỉ đọc (+ ghi chú lô / đơn); mọi thay đổi khác qua RPC
 grant select on public.lots, public.units, public.orders, public.order_lines to authenticated;
 grant update (note) on public.lots to authenticated;
-grant update (note, tracking_no) on public.orders to authenticated;
+grant update (note, tracking_no, delivery_method) on public.orders to authenticated;   -- CR-022 delivery_method
 
 grant select, delete on public.intermediary_txns to authenticated;
 grant insert (txn_date, kind, amount_vnd, note) on public.intermediary_txns to authenticated;
@@ -569,7 +576,7 @@ create policy itx_update on public.intermediary_txns for update to authenticated
   using (user_id = (select auth.uid()) and kind in ('transfer','adjustment'))
   with check (user_id = (select auth.uid()) and kind in ('transfer','adjustment'));
 create policy itx_delete on public.intermediary_txns for delete to authenticated
-  using (user_id = (select auth.uid()) and kind in ('transfer','adjustment'));
+  using (user_id = (select auth.uid()) and kind in ('transfer','adjustment','refund'));   -- CR-021 xoá khoản hoàn tiền ghi nhầm
 
 -- CR-005 Sổ quỹ: đọc mọi bút toán; ghi / sửa / xoá tay chỉ bút toán ghi tay
 create policy cash_select on public.cash_entries for select to authenticated
@@ -735,7 +742,8 @@ left join lateral (
 ) agg on true
 left join public.intermediary_txns t on t.lot_id = l.id and t.kind = 'payable'
 left join lateral (
-  select sum(x.amount_vnd) as paid_vnd from public.intermediary_txns x where x.lot_id = l.id and x.kind = 'transfer'
+  select sum(case when x.kind = 'refund' then -x.amount_vnd else x.amount_vnd end) as paid_vnd   -- CR-021 trừ tiền trung gian hoàn
+    from public.intermediary_txns x where x.lot_id = l.id and x.kind in ('transfer','refund')
 ) pd on true;
 
 -- Đơn: còn phải thu (BR-10), cần hoàn (Q-009), lãi (A8: Σ(giá chốt − giá nhập hiệu lực HIỆN TẠI) − ship shop chịu)
@@ -814,7 +822,9 @@ select user_id,
        coalesce(sum(amount_vnd) filter (where kind = 'adjustment'), 0)::bigint as total_adjustment_vnd,
        (coalesce(sum(amount_vnd) filter (where kind = 'payable'), 0)
         - coalesce(sum(amount_vnd) filter (where kind = 'transfer'), 0)
-        + coalesce(sum(amount_vnd) filter (where kind = 'adjustment'), 0))::bigint as balance_vnd
+        + coalesce(sum(amount_vnd) filter (where kind = 'refund'), 0)
+        + coalesce(sum(amount_vnd) filter (where kind = 'adjustment'), 0))::bigint as balance_vnd,
+       coalesce(sum(amount_vnd) filter (where kind = 'refund'), 0)::bigint     as total_refunded_vnd   -- CR-021
 from public.intermediary_txns
 group by user_id;
 
@@ -984,12 +994,13 @@ language plpgsql security definer set search_path = '' as $$
 declare t public.intermediary_txns%rowtype;
 begin
   select * into t from public.intermediary_txns where id = p_txn_id;
-  if not found or t.kind <> 'transfer' or t.amount_vnd <= 0 then
+  if not found or t.kind not in ('transfer','refund') or t.amount_vnd <= 0 then
     delete from public.cash_entries where txn_id = p_txn_id;
     return;
   end if;
   insert into public.cash_entries as c (user_id, entry_date, direction, amount_vnd, kind, note, txn_id, lot_id, is_auto)
-  values (t.user_id, t.txn_date, 'out', t.amount_vnd, 'intermediary', t.note, t.id, t.lot_id, true)
+  values (t.user_id, t.txn_date, case when t.kind = 'refund' then 'in' else 'out' end, t.amount_vnd,   -- CR-021 hoàn tiền ⇒ tiền vào
+          case when t.kind = 'refund' then 'intermediary_refund' else 'intermediary' end, t.note, t.id, t.lot_id, true)
   on conflict (txn_id) do update
      set user_id = excluded.user_id, entry_date = excluded.entry_date, amount_vnd = excluded.amount_vnd,
          note = excluded.note, lot_id = excluded.lot_id
@@ -1067,7 +1078,7 @@ end $$;
 create or replace function private.cash_on_txn() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if new.kind = 'transfer' then
+  if new.kind in ('transfer','refund') then
     perform private.cash_sync_txn(new.id);
   end if;
   return null;
@@ -1727,6 +1738,7 @@ begin
   elsif v_lot.status = 'cancelled' then
     update public.lots set status = v_to, cancelled_at = null where id = p_lot_id;
     perform private.recalc_lot(p_lot_id);                                     -- phải trả tính lại
+    delete from public.intermediary_txns where lot_id = p_lot_id and kind = 'refund';   -- CR-021 khôi phục ⇒ bỏ khoản hoàn tiền
   else
     update public.lots set status = v_to where id = p_lot_id;
   end if;
@@ -2133,11 +2145,7 @@ begin
          tracking_no = coalesce(nullif(btrim(p_tracking_no), ''), tracking_no),
          cod_amount_vnd = coalesce(p_cod_amount_vnd, cod_amount_vnd)
    where id = p_order_id;
-  -- CR-011: đơn có COD mà chưa có phí ⇒ phí COD mặc định trong Cài đặt
-  update public.orders o
-     set fee_vnd = (select st.default_cod_fee_vnd from public.settings st where st.user_id = v_uid)
-   where o.id = p_order_id and o.cod_amount_vnd > 0 and o.fee_vnd = 0
-     and coalesce((select st.default_cod_fee_vnd from public.settings st where st.user_id = v_uid), 0) > 0;
+  -- CR-022: không tự trừ phí COD lúc gửi nữa - app hỏi phí rút tiền COD khi ghi nhận tiền COD (set_order_fee)
 
   return jsonb_build_object('order_id', p_order_id, 'status', 'shipped',
                             'shipped_at', (select shipped_at from public.orders where id = p_order_id),
@@ -3002,6 +3010,35 @@ begin
 end $$;
 revoke execute on function public.kindle_set_reminders(text, text) from public;
 grant execute on function public.kindle_set_reminders(text, text) to anon, authenticated;
+-- CR-021: huỷ cối đã trả trung gian ⇒ ghi trung gian hoàn tiền: refund_lot(cối, số tiền, ngày, ghi chú) → khoản 'refund'
+-- (gắn cối, ≤ số đã chuyển ròng của cối) ⇒ nợ trung gian bớt "trả dư", sổ quỹ tự sinh bút toán vào 'intermediary_refund'.
+-- Chỉ cối đã Huỷ; khôi phục cối (revert_lot Huỷ → Kho TQ) xoá khoản hoàn. Trung gian giữ tiền ⇒ không ghi (thành trả trước).
+create or replace function public.refund_lot(p_lot_id uuid, p_amount_vnd bigint, p_paid_at date default null, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid  uuid := private.require_uid();
+  v_lot  public.lots%rowtype;
+  v_paid bigint;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+begin
+  select * into v_lot from public.lots where id = p_lot_id and user_id = v_uid for update;
+  if not found then raise exception using errcode = 'P0001', message = 'LOT_NOT_FOUND'; end if;
+  if v_lot.status <> 'cancelled' then raise exception using errcode = 'P0001', message = 'LOT_NOT_CANCELLED'; end if;
+  if p_amount_vnd is null or p_amount_vnd <= 0 then
+    raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'amount_vnd';
+  end if;
+  if length(v_note) > 1000 then raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'note'; end if;
+  select coalesce(sum(case when kind = 'refund' then -amount_vnd else amount_vnd end), 0) into v_paid
+    from public.intermediary_txns where lot_id = p_lot_id and kind in ('transfer','refund');
+  if p_amount_vnd > v_paid then
+    raise exception using errcode = 'P0001', message = 'REFUND_TOO_LARGE', detail = v_paid::text;
+  end if;
+  insert into public.intermediary_txns (user_id, txn_date, kind, amount_vnd, lot_id, note)
+  values (v_uid, coalesce(p_paid_at, private.today_vn()), 'refund', p_amount_vnd, p_lot_id, coalesce(v_note, 'Trung gian hoàn tiền cối huỷ'));
+  return jsonb_build_object('lot_id', p_lot_id, 'refund_vnd', p_amount_vnd, 'paid_vnd', v_paid - p_amount_vnd);
+end $$;
+revoke execute on function public.refund_lot(uuid, bigint, date, text) from public, anon;
+grant execute on function public.refund_lot(uuid, bigint, date, text) to authenticated;
 grant insert (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 grant update (grinder_id, bag_id, bean_name, setting, brew, note) on public.grind_settings to authenticated;
 alter table public.coffee_bags enable row level security;

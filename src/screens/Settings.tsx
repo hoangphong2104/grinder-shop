@@ -233,7 +233,7 @@ export default function Settings() {
           <MoneyInput className={`input money ${errs.codFee ? 'invalid' : ''}`} id="cod-fee-default" value={codFee} placeholder="0" onValue={setCodFee} />
           {errs.codFee && <span className="field-err">{errs.codFee}</span>}
         </label>
-        <p className="hint">Phí rút tiền COD về tài khoản. Gửi hàng có COD thì đơn tự có phí này (trừ vào lãi, ghi chi ở Sổ quỹ); sửa từng đơn ở ⋯ › Phí đơn. Phí COD của hãng đã nằm trong phí giao hàng. 0 = không tự trừ.</p>
+        <p className="hint">Phí rút tiền COD về tài khoản: chỉ gợi ý khi ghi nhận tiền COD về (app hỏi lại số tiền, trừ vào lãi, ghi chi ở Sổ quỹ). Phí COD của hãng đã nằm trong phí giao hàng. 0 = không gợi ý.</p>
         <button className="btn btn-ghost" id="cod-fee-save" style={{ alignSelf: 'flex-start' }} disabled={busy || parseNum(codFee) === (st?.default_cod_fee_vnd ?? 5500)} onClick={saveCodFee}>Lưu phí rút tiền COD</button>
 
         <p className="section-title">Ngưỡng ngày (tồn lâu, cối về trễ)</p>

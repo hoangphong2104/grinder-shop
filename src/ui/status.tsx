@@ -49,5 +49,6 @@ export const CASH_KIND_LABEL: Record<CashKindDb, string> = {
   return_ship: 'Ship chiều về', expense: 'Chi phí khác', capital_in: 'Nạp vốn', capital_out: 'Rút vốn', adjustment: 'Điều chỉnh',
   local_ship: 'Ship kho VN → Lumi', // CR-009 tự sinh từ cối
   order_fee: 'Phí rút tiền COD / phí đơn', // CR-011 tự sinh từ đơn
+  intermediary_refund: 'Trung gian hoàn tiền', // CR-021 tự sinh khi ghi hoàn tiền cối huỷ
 }
 export const CASH_MANUAL_KINDS: CashKindDb[] = ['expense', 'capital_in', 'capital_out', 'adjustment']

@@ -17,7 +17,7 @@ import { roundVnd, unitCostBeforeShip } from '../domain/index.ts'
 import { errorMessage } from '../data/errors.ts'
 import { codesText, daysOpen, isOpen, LOT_SHORT, lotFeePct, lotWarnings, modelsText, nextStatus, revertLabel, sellerOf, summaryOf, UnitCost, UnitCounts, UnitRow2, unitsOfLot, useIsDesk } from './lots/common.tsx'
 import { useLotFlow } from './lots/LotFlow.tsx'
-import { PayLotButton } from './lots/PayLot.tsx'
+import { PayLotButton, RefundLotButton } from './lots/PayLot.tsx'
 import '../styles/lots.css'
 import { lotName } from './overview/common.tsx'
 
@@ -125,8 +125,10 @@ export default function LotDetail() {
               </>}
               {l.status === 'received' && <div className="formula">Lô đã nhận: phí mua hộ và tỷ giá đã khoá (sai thì ghi Điều chỉnh nợ ở Sổ quỹ).</div>}
               {provisional && l.status !== 'cancelled' && <div className="formula">Giá nhập ₫ đang tạm tính - chưa tất toán ship TQ → VN (Sổ quỹ).</div>}
+              {l.status === 'cancelled' && sum && sum.paid_vnd > 0 && <div className="ln"><span>Đã chuyển trung gian (chưa ghi hoàn)</span><span className="req">{vnd(sum.paid_vnd)}</span></div>}
             </div>
             <PayLotButton lotId={l.id} id="lot-pay" className="btn btn-primary btn-block" />
+            <RefundLotButton lotId={l.id} id="lot-refund" className="btn btn-primary btn-block" />
             {l.status === 'received' && (
               <button className="btn btn-ghost btn-block" id="lot-ship-fix" onClick={() => flow.shipFee(l)}>Sửa ship VN → Lumi</button>
             )}

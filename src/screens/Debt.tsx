@@ -10,7 +10,7 @@ import { CASH_KIND_LABEL, LOT_LABEL, LotChip } from '../ui/status.tsx'
 import { dmy, parseNum, todayVn, tr, vnd } from '../ui/format.ts'
 import { CONFLICT_MSG, cashViewKind, type CashViewKind, Row2, Tx, lotHref, lotName, useDesk, writeError } from './overview/common.tsx'
 import { errText } from './lots/rpc.ts'
-import { PayLotButton } from './lots/PayLot.tsx'
+import { PayLotButton, RefundLotButton } from './lots/PayLot.tsx'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
 
 // SC_10 Sổ quỹ (CR-005 ý 15, 1, 2, 5) - thay "Công nợ trung gian".
@@ -23,7 +23,7 @@ import { MoneyInput } from '../ui/MoneyInput.tsx'
 
 type Filter = 'all' | 'thu' | 'tg' | 'ship' | 'hoan' | 'chi' | 'von'
 const FILTERS: [Filter, string, CashViewKind[]][] = [
-  ['all', 'Tất cả', []], ['thu', 'Thu khách', ['customer_payment']], ['tg', 'Trả trung gian', ['intermediary']], ['ship', 'Ship', ['cn_ship', 'local_ship', 'ship_shop', 'return_ship']],
+  ['all', 'Tất cả', []], ['thu', 'Thu khách', ['customer_payment']], ['tg', 'Trung gian', ['intermediary', 'intermediary_refund']], ['ship', 'Ship', ['cn_ship', 'local_ship', 'ship_shop', 'return_ship']],
   ['hoan', 'Hoàn tiền', ['customer_refund']], ['chi', 'Chi phí', ['expense', 'order_fee']], ['von', 'Vốn', ['capital_in', 'capital_out', 'adjustment']],
 ]
 type ManualKind = 'expense' | 'capital_in' | 'capital_out' | 'adjustment'
@@ -32,7 +32,7 @@ const MANUAL: [ManualKind, string][] = [['expense', 'Chi phí'], ['capital_in', 
 const MANUAL_NEW = MANUAL.filter(([k]) => k !== 'adjustment')
 // CR-011: các loại phí hay gặp (phí rút tiền COD của đơn ghi ở đơn › Phí đơn, tự vào đây)
 const EXPENSE_HINTS = ['Phí rút tiền', 'Phí chuyển khoản', 'Đóng gói', 'Phí sàn / quảng cáo', 'Ship nội thành', 'Sửa chữa', 'Dụng cụ']
-const TXN_LABEL = { payable: 'Phải trả', transfer: 'Đã chuyển', adjustment: 'Điều chỉnh nợ' } as const
+const TXN_LABEL = { payable: 'Phải trả', transfer: 'Đã chuyển', adjustment: 'Điều chỉnh nợ', refund: 'Trung gian hoàn' } as const
 
 const amountText = (e: CashEntryRow) => (e.direction === 'in' ? `+${tr(e.amount_vnd)}` : `−${tr(e.amount_vnd)}`)
 const dayLabel = (iso: string) => (iso === todayVn() ? 'Hôm nay' : `${dmy(iso)}/${iso.slice(0, 4)}`)
@@ -67,6 +67,8 @@ export default function Debt() {
   const closeAuto = useCallback(() => setAutoInfo(null), [])
   const closeTxn = useCallback(() => setTxnForm(null), [])
   const closeSettle = useCallback(() => setSettle(false), [])
+  const [refundDel, setRefundDel] = useState<TxnRow | null>(null)
+  const closeRefundDel = useCallback(() => setRefundDel(null), [])
 
   const entries = [...(d.cashEntries ?? [])].sort((a, b) => b.entry_date.localeCompare(a.entry_date) || b.created_at.localeCompare(a.created_at))
   const bal = d.cashBalance ?? { balance_vnd: 0, total_in_vnd: 0, total_out_vnd: 0, entry_count: 0 }
@@ -80,6 +82,8 @@ export default function Debt() {
   const owing = d.lotSummary.filter((s) => s.status !== 'cancelled' && s.outstanding_vnd > 0)
     .sort((a, b) => a.ordered_at.localeCompare(b.ordered_at))
   const debt = d.balance.balance_vnd
+  // CR-021: cối đã huỷ còn tiền đã chuyển (chưa ghi trung gian hoàn) ⇒ nguồn "trả dư"
+  const unrefunded = d.lotSummary.filter((s) => s.status === 'cancelled' && s.paid_vnd > 0)
   const manualTxns = [...d.txns].filter((t) => t.kind !== 'payable')
     .sort((a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at))
   const [allTxns, setAllTxns] = useState(false)
@@ -89,6 +93,7 @@ export default function Debt() {
     // Trả trung gian: nguồn là khoản Đã chuyển - sửa ngay ở đây
     const t = e.txn_id ? d.txns.find((x) => x.id === e.txn_id) : undefined
     if (t && t.kind === 'transfer') { setTxnForm({ kind: 'transfer', txn: t }); return }
+    if (t && t.kind === 'refund') { setRefundDel(t); return }
     setAutoInfo(e)
   }
 
@@ -128,6 +133,20 @@ export default function Debt() {
             ))}
           </div>
         )}
+      {unrefunded.length > 0 && (
+        <>
+          <p className="muted small" style={{ margin: 0 }}>Cối đã huỷ còn tiền đã chuyển trung gian - trung gian hoàn rồi thì ghi lại để quỹ khớp:</p>
+          <div className="ov-list">
+            {unrefunded.map((s) => (
+              <Row2 key={s.lot_id}
+                a={<Link className="row" style={{ gap: 8, minWidth: 0, color: 'inherit', textDecoration: 'none' }} to={lotHref(d, s.lot_id)}><span className="tx"><b>{lotName(d, s.lot_id)}</b></span></Link>}
+                b={<span className="neg">{tr(s.paid_vnd)}</span>}
+                c={<><LotChip s={s.status} /><Tx>đã chuyển, chưa ghi hoàn</Tx></>}
+                d={<RefundLotButton lotId={s.lot_id} id={`refund-${s.lot_id}`} />} />
+            ))}
+          </div>
+        </>
+      )}
       <button className="btn btn-primary" id="debt-settle" onClick={() => setSettle(true)}>Tất toán ship TQ → VN</button>
       <div className="btn-row">
         <button className="btn btn-ghost" id="debt-transfer" onClick={() => setTxnForm({ kind: 'transfer' })}>Ghi đã chuyển</button>
@@ -141,11 +160,11 @@ export default function Debt() {
       {allTxns && (
         <div className="ov-list">
           {manualTxns.map((t) => (
-            <Row2 key={t.id} onClick={() => setTxnForm({ kind: t.kind as 'transfer' | 'adjustment', txn: t })}
+            <Row2 key={t.id} onClick={() => (t.kind === 'refund' ? setRefundDel(t) : setTxnForm({ kind: t.kind as 'transfer' | 'adjustment', txn: t }))}
               a={<><b className="id muted">{dmy(t.txn_date)}</b><span className="tx"><b>{TXN_LABEL[t.kind]}</b>{t.lot_id ? `, ${lotName(d, t.lot_id)}` : ''}</span></>}
-              b={t.kind === 'transfer' ? tr(t.amount_vnd) : `${t.amount_vnd > 0 ? '+' : '−'}${tr(Math.abs(t.amount_vnd))}`}
+              b={t.kind === 'transfer' ? tr(t.amount_vnd) : t.kind === 'refund' ? <span className="pos">+{tr(t.amount_vnd)}</span> : `${t.amount_vnd > 0 ? '+' : '−'}${tr(Math.abs(t.amount_vnd))}`}
               c={<Tx>{t.note || (t.kind === 'adjustment' ? (t.amount_vnd > 0 ? 'tăng nợ' : 'giảm nợ') : '-')}</Tx>}
-              d="sửa / xoá" />
+              d={t.kind === 'refund' ? 'xoá' : 'sửa / xoá'} />
           ))}
         </div>
       )}
@@ -196,6 +215,7 @@ export default function Debt() {
       {autoInfo && <AutoSheet e={autoInfo} onClose={closeAuto} />}
       {txnForm && <TxnSheet kind={txnForm.kind} txn={txnForm.txn} onClose={closeTxn} />}
       {settle && <SettleShipSheet onClose={closeSettle} />}
+      {refundDel && <RefundDeleteSheet txn={refundDel} onClose={closeRefundDel} />}
     </Shell>
   )
 }
@@ -476,6 +496,33 @@ function SettleShipSheet({ onClose }: { onClose: () => void }) {
         {showAll ? 'Chỉ hiện cối chưa có ship TQ → VN' : 'Hiện cả cối đã có ship (cộng thêm)'}
       </button>
       {err && <p className="err-text" role="alert">{err}</p>}
+    </Sheet>
+  )
+}
+
+/** CR-021: khoản "Trung gian hoàn" (refund_lot) ghi nhầm ⇒ xoá (bút toán Sổ quỹ xoá theo). */
+function RefundDeleteSheet({ txn, onClose }: { txn: TxnRow; onClose: () => void }) {
+  const d = useData()
+  const { reload } = useStore()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  async function del() {
+    setBusy(true)
+    try {
+      const { data, error } = await supabase.from('intermediary_txns').delete().eq('id', txn.id).eq('version', txn.version).select('id')
+      if (error) throw new Error(writeError(error))
+      await reload()
+      if (!data?.length) throw new Error(CONFLICT_MSG)
+      toast('Đã xoá khoản trung gian hoàn')
+      onClose()
+    } catch (e) { toast(errText(e)); setBusy(false) }
+  }
+  return (
+    <Sheet title="Trung gian hoàn tiền" onClose={onClose}
+      footer={<button className="btn btn-danger btn-block" id="refund-del" disabled={busy} onClick={del}>{busy ? 'Đang xoá…' : 'Xoá khoản này'}</button>}>
+      <p className="muted" style={{ margin: 0 }}>{dmy(txn.txn_date)} · {txn.lot_id ? lotName(d, txn.lot_id) : ''} · <b className="pos">+{tr(txn.amount_vnd)}</b></p>
+      {txn.note && <p className="small" style={{ margin: 0 }}>{txn.note}</p>}
+      <p className="warn-box">Xoá ⇒ quỹ giảm {vnd(txn.amount_vnd)}, cối quay lại "đã chuyển, chưa ghi hoàn". Ghi lại ở trang cối nếu cần.</p>
     </Sheet>
   )
 }

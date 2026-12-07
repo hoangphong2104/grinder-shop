@@ -11,7 +11,7 @@ import { CostCell, Profit, OrderRow, agingCls, atBar, daysSince, holderCode, thr
 import { roundVnd } from '../domain/index.ts'
 import { isOpen, LOT_SHORT, nextStatus, revertLabel } from './lots/common.tsx'
 import { useLotFlow } from './lots/LotFlow.tsx'
-import { PayLotButton } from './lots/PayLot.tsx'
+import { PayLotButton, RefundLotButton } from './lots/PayLot.tsx'
 import { goofishHref, Screenshot } from './LotDetail.tsx'
 import '../styles/lots.css'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
@@ -132,6 +132,15 @@ function UnitView({ u }: { u: UnitViewRow }) {
                 <div className="ln total"><span>{ls.outstanding_vnd < 0 ? 'Trả dư' : 'Còn nợ'}</span><span className={ls.outstanding_vnd > 0 ? 'req' : 'ok-t'}>{ls.outstanding_vnd === 0 ? 'đã trả đủ' : vnd(Math.abs(ls.outstanding_vnd))}</span></div>
               </div>
               <PayLotButton lotId={u.lot_id} id="u-pay" className="btn btn-ghost btn-block" />
+            </>
+          )}
+          {ls && ls.status === 'cancelled' && ls.paid_vnd > 0 && (
+            <>
+              <p className="section-title">Trả trung gian</p>
+              <div className="calc">
+                <div className="ln total"><span>Đã chuyển, chưa ghi hoàn{single ? '' : ` (cả ${qty} chiếc mua cùng)`}</span><span className="req">{vnd(ls.paid_vnd)}</span></div>
+              </div>
+              <RefundLotButton lotId={u.lot_id} id="u-refund" className="btn btn-primary btn-block" />
             </>
           )}
         </div>

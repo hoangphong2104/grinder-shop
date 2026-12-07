@@ -15,12 +15,12 @@ export type PaymentMethodDb = 'transfer' | 'cash' | 'cod'
 export type UnitConditionDb = 'new' | 'like_new' | 'used' | 'defect'
 /** CR-004 v_units.aging_level: ok ≤ aging_warn_days < warn ≤ aging_alert_days < alert. */
 export type AgingLevelDb = 'ok' | 'warn' | 'alert'
-export type TxnKindDb = 'payable' | 'transfer' | 'adjustment'
+export type TxnKindDb = 'payable' | 'transfer' | 'adjustment' | 'refund'
 export type ShipPayerDb = 'customer' | 'shop'
 /** CR-005 sổ quỹ: chiều tiền + loại bút toán (5 loại đầu tự sinh - chỉ đọc; 4 loại sau ghi tay). */
 export type CashDirectionDb = 'in' | 'out'
 export type CashKindDb = 'customer_payment' | 'customer_refund' | 'intermediary' | 'ship_shop' | 'return_ship'
-  | 'expense' | 'capital_in' | 'capital_out' | 'adjustment' | 'local_ship' | 'order_fee'
+  | 'expense' | 'capital_in' | 'capital_out' | 'adjustment' | 'local_ship' | 'order_fee' | 'intermediary_refund'
 
 interface Row { id: string; user_id: string; created_at: string; updated_at: string; version: number }
 export interface ModelRow extends Row { name: string; brand: string; image_path: string | null; aliases: string[]; code_prefix: string; default_list_price_vnd: number | null; low_stock_threshold: number; next_seq: number; is_active: boolean; sort_order: number }
@@ -43,7 +43,8 @@ export interface CustomerRow extends Row { fb_name: string; fb_url: string | nul
 export interface OrderRow extends Row { customer_id: string; order_date: string; status: OrderStatusDb; tracking_no: string | null; ship_fee_vnd: number; ship_fee_payer: ShipPayerDb; shipped_at: string | null; completed_at: string | null; completion_forced: boolean; cancelled_at: string | null; note: string | null
   /** CR-004 COD hãng ship thu hộ (ship_order p_cod_amount_vnd / set_order_cod) */ cod_amount_vnd: number
   /** CR-004 Hoàn hàng (return_order) */ returned_at: string | null; return_ship_fee_vnd: number; keep_deposit: boolean; return_note: string | null
-  /** CR-011 phí COD / phí khác shop chịu (set_order_fee; ship_order có COD tự điền mặc định) */ fee_vnd: number }
+  /** CR-011 phí COD / phí khác shop chịu (set_order_fee; CR-022 hỏi khi ghi nhận tiền COD) */ fee_vnd: number
+  /** CR-022 cách giao: gửi vận chuyển (có mã vận đơn) / tự giao (không cần) */ delivery_method?: 'carrier' | 'self' }
 /** cancelled = dòng đã nhả chiếc (đơn huỷ hoặc Hoàn hàng). */
 export interface OrderLineRow extends Row { order_id: string; line_no: number; unit_id: string; unit_price_vnd: number; cancelled: boolean }
 export interface PaymentRow extends Row { order_id: string; paid_at: string; kind: PaymentKindDb; amount_vnd: number; note: string | null; /** CR-004, ghi trực tiếp được */ method: PaymentMethodDb }
