@@ -76,6 +76,7 @@ drop table if exists public.coffee_bar        cascade;   -- v2 (CR-014)
 drop table if exists public.notes             cascade;   -- v2 (CR-002)
 drop table if exists private.unit_code_retired cascade;  -- v2
 drop table if exists private.kindle_config    cascade;  -- v2 (CR-014)
+drop table if exists private.kindle_cron      cascade;  -- v2 (CR-023)
 
 -- 4. Hàm app (mọi chữ ký) trong public + private
 do $$
@@ -89,14 +90,14 @@ begin
                      'ai_scan_reserve','ai_scan_finish','set_order_cod','return_order','pay_lot','delete_order',
                      'set_lot_local_ship','settle_cn_ship','revert_lot','revert_order','set_order_fee',
                      'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot',
-                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot'))
+                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot','kindle_cron_check'))
                or (n.nspname = 'private' and p.proname in (
                      'today_vn','require_uid','check_version','touch_row','touch_model',
                      'recalc_lot','replay_variant_avg','lock_variants','variant_incoming','variant_reserved',
                      'order_fillable','next_unit_code','order_unreceived_codes',
                      'normalize_lot_status','cash_sync_payment','cash_sync_txn','cash_sync_order',
                      'cash_on_payment','cash_on_txn','cash_on_order','note_keep_revision',
-                     'cash_sync_lot','cash_on_lot','kindle_hash','kindle_uid'))
+                     'cash_sync_lot','cash_on_lot','kindle_hash','kindle_uid','kindle_cron_tick'))
   loop
     execute format('drop function if exists %s cascade', r.sig);
   end loop;
@@ -138,6 +139,7 @@ commit;
 --   (kindle_set_claude_usage, token Kindle), kindle_snapshot.claude_usage cho Kindle.
 -- Gộp thêm CR-020 (017_reminders.sql): Lời nhắc iPhone do phím tắt gửi lên (kindle_set_reminders, token Kindle),
 --   kindle_snapshot.reminders cho Kindle.
+-- Gộp thêm CR-023 (020_kindle_cron.sql): pg_cron gọi Edge Function kindle-refresh vẽ lại Kindle 15 phút / lần.
 -- Gộp thêm CR-021 (018_lot_refund.sql): huỷ cối đã trả trung gian ⇒ ghi trung gian hoàn tiền (intermediary_txns 'refund',
 --   sổ quỹ 'intermediary_refund', refund_lot); v_lot_summary.paid_vnd / v_intermediary_balance trừ khoản hoàn.
 -- Gộp thêm CR-022 (019_delivery_cod_fee.sql): orders.delivery_method (gửi vận chuyển / tự giao); ship_order không tự
@@ -3122,6 +3124,53 @@ begin
 end $$;
 revoke execute on function public.kindle_set_reminders(text, text) from public;
 grant execute on function public.kindle_set_reminders(text, text) to anon, authenticated;
+
+-- CR-023: lịch vẽ lại Kindle 15 phút / lần. Lịch */15 của GitHub Actions thực tế chỉ chạy vài lần / ngày ⇒ pg_cron gọi
+-- Edge Function kindle-refresh (pg_net) ở phút 12 / 27 / 42 / 57, vài phút trước khi Kindle tải ảnh (phút 1 / 16 / 31 / 46),
+-- từ 5:12 tới 22:57 giờ VN (đêm Kindle ngủ). Function nhận ra lịch nhờ secret ngẫu nhiên sinh ngay trong database
+-- (private.kindle_cron, không ai đọc được qua API) và hỏi lại kindle_cron_check - không cần chép tay secret nào.
+-- Máy không có pg_cron / pg_net (PostgreSQL trơn để test) ⇒ bỏ qua phần đặt lịch.
+create table if not exists private.kindle_cron (
+  id     boolean primary key default true check (id),
+  secret text not null default (replace(pg_catalog.gen_random_uuid()::text || pg_catalog.gen_random_uuid()::text, '-', '')),
+  url    text not null default 'https://vhbsjgkeoqtrvwnsfyic.supabase.co/functions/v1/kindle-refresh'
+);
+alter table private.kindle_cron enable row level security;
+revoke all on private.kindle_cron from public, anon, authenticated;
+insert into private.kindle_cron (id) values (true) on conflict (id) do nothing;
+
+create or replace function public.kindle_cron_check(p_secret text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.kindle_cron c where c.secret = p_secret)
+$$;
+revoke execute on function public.kindle_cron_check(text) from public;
+grant execute on function public.kindle_cron_check(text) to anon, authenticated;
+
+create or replace function private.kindle_cron_tick() returns void
+language plpgsql security definer set search_path = '' as $$
+declare c private.kindle_cron;
+begin
+  if not exists (select 1 from private.kindle_config) then return; end if;   -- chưa ai dùng Kindle
+  select * into c from private.kindle_cron;
+  perform net.http_post(
+    url := c.url,
+    body := '{}'::jsonb,
+    headers := pg_catalog.jsonb_build_object('Content-Type', 'application/json', 'x-kindle-cron', c.secret),
+    timeout_milliseconds := 15000);
+end $$;
+revoke execute on function private.kindle_cron_tick() from public, anon, authenticated;
+
+do $$
+begin
+  if (select count(*) from pg_available_extensions where name in ('pg_cron', 'pg_net')) < 2 then
+    raise notice 'CR-023: không có pg_cron / pg_net - bỏ qua lịch vẽ lại Kindle.';
+    return;
+  end if;
+  create extension if not exists pg_cron with schema pg_catalog;
+  create extension if not exists pg_net with schema extensions;
+  -- giờ UTC: 22-23 + 0-15 = 5h-22h59 giờ VN. Trùng tên ⇒ pg_cron thay lịch cũ.
+  perform cron.schedule('kindle-refresh', '12,27,42,57 22-23,0-15 * * *', 'select private.kindle_cron_tick()');
+end $$;
 -- CR-021: huỷ cối đã trả trung gian ⇒ ghi trung gian hoàn tiền: refund_lot(cối, số tiền, ngày, ghi chú) → khoản 'refund'
 -- (gắn cối, ≤ số đã chuyển ròng của cối) ⇒ nợ trung gian bớt "trả dư", sổ quỹ tự sinh bút toán vào 'intermediary_refund'.
 -- Chỉ cối đã Huỷ; khôi phục cối (revert_lot Huỷ → Kho TQ) xoá khoản hoàn. Trung gian giữ tiền ⇒ không ghi (thành trả trước).

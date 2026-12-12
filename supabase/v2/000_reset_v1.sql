@@ -70,6 +70,7 @@ drop table if exists public.coffee_bar        cascade;   -- v2 (CR-014)
 drop table if exists public.notes             cascade;   -- v2 (CR-002)
 drop table if exists private.unit_code_retired cascade;  -- v2
 drop table if exists private.kindle_config    cascade;  -- v2 (CR-014)
+drop table if exists private.kindle_cron      cascade;  -- v2 (CR-023)
 
 -- 4. Hàm app (mọi chữ ký) trong public + private
 do $$
@@ -83,14 +84,14 @@ begin
                      'ai_scan_reserve','ai_scan_finish','set_order_cod','return_order','pay_lot','delete_order',
                      'set_lot_local_ship','settle_cn_ship','revert_lot','revert_order','set_order_fee',
                      'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot',
-                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot'))
+                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot','kindle_cron_check'))
                or (n.nspname = 'private' and p.proname in (
                      'today_vn','require_uid','check_version','touch_row','touch_model',
                      'recalc_lot','replay_variant_avg','lock_variants','variant_incoming','variant_reserved',
                      'order_fillable','next_unit_code','order_unreceived_codes',
                      'normalize_lot_status','cash_sync_payment','cash_sync_txn','cash_sync_order',
                      'cash_on_payment','cash_on_txn','cash_on_order','note_keep_revision',
-                     'cash_sync_lot','cash_on_lot','kindle_hash','kindle_uid'))
+                     'cash_sync_lot','cash_on_lot','kindle_hash','kindle_uid','kindle_cron_tick'))
   loop
     execute format('drop function if exists %s cascade', r.sig);
   end loop;
