@@ -1,7 +1,8 @@
 // Edge Function `kindle-refresh` - app gọi sau khi đổi chế độ Kindle (bán hàng / thường) ⇒ nhờ GitHub vẽ lại
 // dashboard ngay (repository_dispatch "refresh" vào repo kindle-dashboard), khỏi đợi lượt 15 phút.
 //
-//  - Chỉ người đã đăng nhập (JWT) gọi được; function không đọc / ghi bảng nào.
+//  - Người đã đăng nhập (JWT), hoặc lịch pg_cron 15 phút / lần (CR-023: header x-kindle-cron = secret trong private.kindle_cron,
+//    hỏi lại database bằng RPC kindle_cron_check). Deploy với --no-verify-jwt vì lịch không có JWT; function tự kiểm tra cả hai.
 //  - Token GitHub (fine-grained, chỉ repo kindle-dashboard, Contents: Read and write) nằm trong secret
 //    KINDLE_DISPATCH_TOKEN của Supabase - không bao giờ tới trình duyệt.
 //  - Chưa có secret ⇒ trả { ok: false, reason: "not_configured" } (200) để app im lặng, Kindle vẫn đổi ở lượt 15 phút.
@@ -15,6 +16,7 @@ export type Deps = {
   env: (key: string) => string | undefined;
   fetch: typeof fetch;
   getUser?: (url: string, key: string, jwt: string) => Promise<string | null>;
+  checkCron?: (url: string, key: string, secret: string) => Promise<boolean>;
 };
 
 function corsHeaders(origin: string | null, allowed: string[], req: Request): Record<string, string> {
@@ -38,8 +40,15 @@ async function defaultGetUser(url: string, key: string, jwt: string): Promise<st
   return error ? null : data?.user?.id ?? null;
 }
 
+async function defaultCheckCron(url: string, key: string, secret: string): Promise<boolean> {
+  const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const { data, error } = await sb.rpc("kindle_cron_check", { p_secret: secret });
+  return !error && data === true;
+}
+
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   const getUser = deps.getUser ?? defaultGetUser;
+  const checkCron = deps.checkCron ?? defaultCheckCron;
   return async (req: Request): Promise<Response> => {
     const allowed = deps.env("ALLOWED_ORIGINS")?.split(",").map((s) => s.trim()).filter(Boolean) ?? DEFAULT_ALLOWED_ORIGINS;
     const origin = req.headers.get("Origin");
@@ -51,7 +60,9 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     const url = deps.env("SUPABASE_URL");
     const key = deps.env("SUPABASE_ANON_KEY") ?? req.headers.get("apikey") ?? undefined;
     const jwt = /^Bearer\s+(.+)$/i.exec(req.headers.get("Authorization") ?? "")?.[1]?.trim();
-    if (!url || !key || !jwt || !(await getUser(url, key, jwt))) return json(401, { ok: false, reason: "not_authenticated" }, cors);
+    const cron = req.headers.get("x-kindle-cron");
+    const allowedCaller = url && key && (cron ? await checkCron(url, key, cron) : jwt && await getUser(url, key, jwt));
+    if (!allowedCaller) return json(401, { ok: false, reason: "not_authenticated" }, cors);
 
     const gh = deps.env("KINDLE_DISPATCH_TOKEN");
     if (!gh) return json(200, { ok: false, reason: "not_configured" }, cors);
