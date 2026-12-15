@@ -114,6 +114,7 @@ export default function Debt() {
           </button>
         ))}
       </div>
+      <Link className="link-btn small" id="cash-profit" style={{ alignSelf: 'flex-start' }} to="/lai">Xem lãi và chi phí tháng {Number(month.slice(5))} <Icon name="chev" size={14} /></Link>
     </div>
   )
 

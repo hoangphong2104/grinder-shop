@@ -27,3 +27,4 @@ export * from './validate.ts';
 export * from './cash.ts';
 export * from './vietqr.ts';
 export * from './coffee.ts';
+export * from './profit.ts';

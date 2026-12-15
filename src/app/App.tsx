@@ -10,6 +10,7 @@ import Orders from '../screens/Orders.tsx'
 import OrderDetail from '../screens/OrderDetail.tsx'
 import OrderNew from '../screens/OrderNew.tsx'
 import Debt from '../screens/Debt.tsx'
+import ProfitDetail from '../screens/ProfitDetail.tsx'
 import Customers from '../screens/Customers.tsx'
 import Warehouses from '../screens/Warehouses.tsx'
 import Catalog from '../screens/Catalog.tsx'
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="/don/:id" element={<OrderDetail />} />
           <Route path="/don/:id/sua" element={<OrderNew />} />
           <Route path="/congno" element={<Debt />} />
+          <Route path="/lai" element={<ProfitDetail />} />
           <Route path="/khach" element={<Customers />} />
           <Route path="/danhbakho" element={<Warehouses />} />
           <Route path="/danhmuc" element={<Catalog />} />

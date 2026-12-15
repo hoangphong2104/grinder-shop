@@ -218,3 +218,16 @@ a.link-btn, a.btn { text-decoration: none; }
 .cl-setrow:hover { background: var(--surface-2); }
 .cl-setrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cl-add { align-self: flex-start; padding-left: 14px; }
+/* CR-024 Chi tiết lãi tháng */
+.pf-month { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.pf-month b { min-width: 130px; text-align: center; }
+.pf-next svg { transform: rotate(180deg); }
+.pf-month .icon-btn:disabled { opacity: .3; cursor: default; }
+.pf-list { border-top: 1px solid var(--line); }
+.pf-order { border-bottom: 1px solid var(--line); }
+.pf-order summary { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 0; cursor: pointer; list-style: none; }
+.pf-order summary::-webkit-details-marker { display: none; }
+.pf-order summary .a { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pf-order summary .a > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-order summary svg { transform: rotate(90deg); transition: transform .15s; }
+.pf-order[open] summary svg { transform: rotate(-90deg); }
