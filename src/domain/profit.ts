@@ -58,3 +58,20 @@ export function monthProfit<O extends ProfitOrderInput, E extends ExpenseInput>(
     net: sum.profit - expense,
   }
 }
+
+/** Mọi tháng từ tháng đầu có lãi / chi phí tới tháng `now` (YYYY-MM), mới nhất trước; tháng không bán vẫn có dòng 0. */
+export function allMonthProfits<O extends ProfitOrderInput, E extends ExpenseInput>(orders: readonly O[], cash: readonly E[], now: string): (MonthProfitDetail<O, E> & { ym: string })[] {
+  const used = [
+    ...orders.filter((o) => o.profit_vnd != null && o.profit_date).map((o) => o.profit_date!.slice(0, 7)),
+    ...cash.filter((e) => e.kind === 'expense').map((e) => e.entry_date.slice(0, 7)),
+  ]
+  const first = used.reduce((a, b) => (b < a ? b : a), now)
+  const last = used.reduce((a, b) => (b > a ? b : a), now)
+  const out: (MonthProfitDetail<O, E> & { ym: string })[] = []
+  let [y, m] = last.split('-').map(Number) as [number, number]
+  for (let ym = last; ym >= first; ym = `${y}-${String(m).padStart(2, '0')}`) {
+    out.push({ ym, ...monthProfit(orders, cash, ym) })
+    if (--m === 0) { m = 12; y-- }
+  }
+  return out
+}

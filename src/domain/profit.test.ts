@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { monthProfit, orderProfitParts, type ProfitOrderInput } from './profit.ts'
+import { allMonthProfits, monthProfit, orderProfitParts, type ProfitOrderInput } from './profit.ts'
 
 const order = (x: Partial<ProfitOrderInput>): ProfitOrderInput => ({
   order_id: 'o', status: 'completed', profit_date: '2026-12-05', profit_vnd: 0, goods_vnd: 0, cost_vnd: 0, unit_count: 1,
@@ -37,4 +37,13 @@ test('CR-024: lãi tháng - đúng tháng, trừ chi phí khác ra lãi ròng, k
 test('CR-024: tháng không có gì ⇒ mọi số = 0', () => {
   const m = monthProfit([], [], '2026-12')
   assert.deepEqual([m.profit, m.net, m.orders.length], [0, 0, 0])
+})
+
+test('CR-025: tất cả tháng - mới nhất trước, qua năm, có tháng trống, tổng = tổng lãi mọi đơn', () => {
+  const os = [sold, order({ profit_date: '2026-10-20', goods_vnd: 3_000_000, cost_vnd: 2_500_000, profit_vnd: 500_000 })]
+  const cash = [{ kind: 'expense', entry_date: '2026-11-02', amount_vnd: 70_000, expense_category: null }]
+  const ms = allMonthProfits(os, cash, '2027-01')
+  assert.deepEqual(ms.map((x) => x.ym), ['2027-01', '2026-12', '2026-11', '2026-10'])
+  assert.deepEqual(ms.map((x) => x.net), [0, 1_140_000, -70_000, 500_000])
+  assert.deepEqual(allMonthProfits([], [], '2026-12').map((x) => x.ym), ['2026-12'])
 })

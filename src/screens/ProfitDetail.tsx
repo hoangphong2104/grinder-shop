@@ -1,14 +1,15 @@
-// CR-024 Chi tiết lãi tháng (/lai?thang=YYYY-MM), mở từ ô Lãi tháng ở Tổng quan: phép tính ra số lãi → lãi từng đơn → chi phí cụ thể.
+// CR-025 /lai = tổng hợp tất cả tháng (mỗi tháng 1 dòng + tổng), bấm 1 tháng ⇒ chi tiết.
+// CR-024 Chi tiết lãi tháng (/lai?thang=YYYY-MM), cũng mở từ ô Lãi tháng ở Tổng quan: phép tính ra số lãi → lãi từng đơn → chi phí cụ thể.
 // Số của đơn lấy từ v_order_summary (tách khoản ở domain/profit.ts); chi phí khác = khoản 'expense' ghi ở Sổ quỹ.
 import type { ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useData } from '../data/store.tsx'
 import type { DbData, OrderSummaryRow, UnitViewRow } from '../data/types.ts'
-import { monthProfit, orderProfitParts } from '../domain/index.ts'
+import { allMonthProfits, monthProfit, orderProfitParts } from '../domain/index.ts'
 import { Shell } from '../ui/Shell.tsx'
 import { Icon } from '../ui/icons.tsx'
-import { cny, dmy, pct, todayVn, vnd } from '../ui/format.ts'
-import { Row2, Tx, signed, signedVnd } from './overview/common.tsx'
+import { cny, dmy, pct, todayVn, tr, vnd } from '../ui/format.ts'
+import { Row2, Tx, signed, signedVnd, useDesk } from './overview/common.tsx'
 
 const addMonths = (ym: string, k: number) => {
   const [y, m] = ym.split('-').map(Number)
@@ -67,13 +68,71 @@ function OrderProfit({ d, o }: { d: DbData; o: OrderSummaryRow }) {
   )
 }
 
+const monthName = (ym: string) => `Tháng ${Number(ym.slice(5))}/${ym.slice(0, 4)}`
+
 export default function ProfitDetail() {
-  const d = useData()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const now = todayVn().slice(0, 7)
   const raw = params.get('thang') ?? ''
-  const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) && raw <= now ? raw : now
-  const go = (x: string) => setParams(x === now ? {} : { thang: x }, { replace: true })
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) && raw <= now ? <MonthDetail ym={raw} now={now} /> : <AllMonths now={now} />
+}
+
+/** CR-025 Tổng hợp tất cả tháng: máy tính = bảng, điện thoại = mỗi tháng 1 thẻ; thanh = lãi ròng so với tháng cao nhất. */
+function AllMonths({ now }: { now: string }) {
+  const d = useData()
+  const desk = useDesk()
+  const nav = useNavigate()
+  const ms = allMonthProfits(d.orderSummary, d.cashEntries ?? [], now)
+  const sum = (f: (m: (typeof ms)[number]) => number) => ms.reduce((a, m) => a + f(m), 0)
+  const t = { units: sum((m) => m.units), goods: sum((m) => m.goods), profit: sum((m) => m.profit), expense: sum((m) => m.expense), net: sum((m) => m.net) }
+  const selling = ms.filter((m) => m.orders.length > 0)
+  const best = selling.length > 1 ? selling.reduce((a, m) => (m.net > a.net ? m : a)) : null
+  const max = Math.max(1, ...ms.map((m) => Math.abs(m.net)))
+  const bar = (n: number) => <span className="pf-track"><span className={n < 0 ? 'neg' : ''} style={{ width: `${n === 0 ? 0 : Math.max(2, (Math.abs(n) / max) * 100)}%` }} /></span>
+
+  return (
+    <Shell section="lai" title="Lãi các tháng">
+      <div className="pf-total" id="pf-total">
+        <span className="k">Tổng lãi ròng {ms.length} tháng</span>
+        <span className={`v ${tone(t.net)}`}>{signedVnd(t.net)}</span>
+        <span className="s">{selling.length > 0 ? `trung bình ${signed(Math.round(t.net / ms.length))}/tháng` : 'chưa có đơn nào gửi'}{best ? `, cao nhất tháng ${Number(best.ym.slice(5))} (${signed(best.net)})` : ''}</span>
+      </div>
+      {desk ? (
+        <div className="tbl-wrap"><table className="tbl" id="pf-months">
+          <thead><tr><th>Tháng</th><th className="r">Cối bán</th><th className="r">Doanh thu</th><th className="r">Lãi bán cối</th><th className="r">Chi phí khác</th><th className="r">Lãi ròng</th><th style={{ width: '22%' }} /></tr></thead>
+          <tbody>
+            {ms.map((m) => (
+              <tr key={m.ym} data-act="go" onClick={() => nav(`/lai?thang=${m.ym}`)}>
+                <td><Link className="cell-link" to={`/lai?thang=${m.ym}`} onClick={(e) => e.stopPropagation()}><b>{monthName(m.ym)}</b></Link></td>
+                <td className="r">{m.units}</td><td className="r">{vnd(m.goods)}</td><td className="r">{signedVnd(m.profit)}</td><td className="r">{minus(m.expense)}</td>
+                <td className="r"><b className={tone(m.net)}>{signedVnd(m.net)}</b></td><td>{bar(m.net)}</td>
+              </tr>
+            ))}
+            <tr className="tot"><td>Tổng</td><td className="r">{t.units}</td><td className="r">{vnd(t.goods)}</td><td className="r">{signedVnd(t.profit)}</td><td className="r">{minus(t.expense)}</td><td className="r"><b className={tone(t.net)}>{signedVnd(t.net)}</b></td><td /></tr>
+          </tbody>
+        </table></div>
+      ) : (
+        <div className="pf-list" id="pf-months">
+          {ms.map((m) => (
+            <Link key={m.ym} className="pf-mrow" to={`/lai?thang=${m.ym}`}>
+              <b>{monthName(m.ym)}</b><b className={tone(m.net)}>{signed(m.net)}</b><Icon name="chev" size={14} />
+              {bar(m.net)}
+              <span className="sub">{m.units} cối, doanh thu {tr(m.goods)}<br />lãi cối {signed(m.profit)}, chi phí khác {m.expense > 0 ? '−' : ''}{tr(m.expense)}</span>
+            </Link>
+          ))}
+          <div className="pf-mrow"><b>Tổng</b><b className={tone(t.net)}>{signed(t.net)}</b><span />
+            <span className="sub">{t.units} cối, doanh thu {tr(t.goods)}<br />lãi cối {signed(t.profit)}, chi phí khác {t.expense > 0 ? '−' : ''}{tr(t.expense)}</span></div>
+        </div>
+      )}
+      <p className="hint" style={{ margin: 0 }}>Bấm vào tháng để xem cách tính, lãi từng đơn và từng khoản chi phí. Lãi ròng = lãi bán cối − chi phí khác ghi ở Sổ quỹ.</p>
+    </Shell>
+  )
+}
+
+function MonthDetail({ ym, now }: { ym: string; now: string }) {
+  const d = useData()
+  const [, setParams] = useSearchParams()
+  const go = (x: string) => setParams({ thang: x }, { replace: true })
   const m = monthProfit(d.orderSummary, d.cashEntries ?? [], ym)
   const mNo = Number(ym.slice(5))
 
@@ -87,10 +146,11 @@ export default function ProfitDetail() {
   const line = (t: ReactNode, v: string, sub?: string) => <><div className="ln"><span>{t}</span><span>{v}</span></div>{sub && <div className="formula">{sub}</div>}</>
 
   return (
-    <Shell section="home" title={`Lãi tháng ${mNo}`} back="/">
+    <Shell section="lai" title={`Lãi tháng ${mNo}`} back="/lai"
+      actions={<Link className="link-btn small" id="pf-all" to="/lai">Các tháng</Link>}>
       <div className="pf-month">
         <button className="icon-btn" id="pf-prev" aria-label="Tháng trước" onClick={() => go(addMonths(ym, -1))}><Icon name="back" /></button>
-        <b>Tháng {mNo}/{ym.slice(0, 4)}</b>
+        <b>{monthName(ym)}</b>
         <button className="icon-btn pf-next" id="pf-next" aria-label="Tháng sau" disabled={ym >= now} onClick={() => go(addMonths(ym, 1))}><Icon name="back" /></button>
       </div>
       <div className="cols">
