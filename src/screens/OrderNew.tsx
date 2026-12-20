@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData, useStore } from '../data/store.tsx'
 import { errorMessage } from '../data/errors.ts'
 import { supabase } from '../lib/supabase.ts'
-import { openShipReminder, remindAt, ShipRemindPicker, useShipRemind } from './orders/shipReminder.tsx'
+import { remindAt, ShipRemindPicker, useShipRemind } from './orders/shipReminder.tsx'
 import type { DbData, OrderStatusDb, PaymentMethodDb, ShipPayerDb, UnitViewRow } from '../data/types.ts'
 import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Shell } from '../ui/Shell.tsx'
@@ -188,14 +188,9 @@ function OrderForm({ editId }: { editId: string | null }) {
       }
       const code = editId ? d.orderCode[editId] : `D-${String(d.orders.length + 1).padStart(3, '0')}`
       toast(`Đã lưu ${code}, ${ORDER_LABEL[res.status]}${!editId && dep > 0 ? `, cọc ${vnd(dep)}` : ''}`)
-      nav(`/don/${res.order_id}`, { replace: true })
-      // CR-026: đơn mới có khách chốt ⇒ mở phím tắt tạo Lời nhắc gửi hàng
+      // CR-026: đơn mới có giờ nhắc ⇒ trang đơn mở sẵn "Nhắc gửi hàng" (nút Google Calendar cần 1 lần bấm của người dùng)
       const at = !editId ? remindAt(remind.when, remind.custom) : null
-      if (at) {
-        const who = f.custId ? d.customers.find((c) => c.id === f.custId)?.fb_name ?? '' : f.newName.trim()
-        const what = [...new Set(rows.map((r) => r.u?.model_name).filter(Boolean))].join(', ')
-        openShipReminder(at, `Gửi hàng ${code}${who ? ` · ${who}` : ''}${what ? ` · ${what}` : ''}`, `${location.origin}${location.pathname}#/don/${res.order_id}`)
-      }
+      nav(`/don/${res.order_id}${at ? `?nhac=${at.getTime()}` : ''}`, { replace: true })
     } catch (err) {
       toast(err instanceof Error ? err.message : errorMessage(err))
     } finally {
