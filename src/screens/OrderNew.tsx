@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData, useStore } from '../data/store.tsx'
 import { errorMessage } from '../data/errors.ts'
 import { supabase } from '../lib/supabase.ts'
+import { openShipReminder, remindAt, ShipRemindPicker, useShipRemind } from './orders/shipReminder.tsx'
 import type { DbData, OrderStatusDb, PaymentMethodDb, ShipPayerDb, UnitViewRow } from '../data/types.ts'
 import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Shell } from '../ui/Shell.tsx'
@@ -71,6 +72,7 @@ function OrderForm({ editId }: { editId: string | null }) {
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [custQ, setCustQ] = useState('')
+  const remind = useShipRemind()   // CR-026
 
   const order = editId ? lk.order(editId) : undefined
   const back = editId ? `/don/${editId}` : '/don'
@@ -187,6 +189,13 @@ function OrderForm({ editId }: { editId: string | null }) {
       const code = editId ? d.orderCode[editId] : `D-${String(d.orders.length + 1).padStart(3, '0')}`
       toast(`Đã lưu ${code}, ${ORDER_LABEL[res.status]}${!editId && dep > 0 ? `, cọc ${vnd(dep)}` : ''}`)
       nav(`/don/${res.order_id}`, { replace: true })
+      // CR-026: đơn mới có khách chốt ⇒ mở phím tắt tạo Lời nhắc gửi hàng
+      const at = !editId ? remindAt(remind.when, remind.custom) : null
+      if (at) {
+        const who = f.custId ? d.customers.find((c) => c.id === f.custId)?.fb_name ?? '' : f.newName.trim()
+        const what = [...new Set(rows.map((r) => r.u?.model_name).filter(Boolean))].join(', ')
+        openShipReminder(at, `Gửi hàng ${code}${who ? ` · ${who}` : ''}${what ? ` · ${what}` : ''}`, `${location.origin}${location.pathname}#/don/${res.order_id}`)
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : errorMessage(err))
     } finally {
@@ -304,6 +313,7 @@ function OrderForm({ editId }: { editId: string | null }) {
           <Err k="o-date" />
         </label>
         <label className="f full" htmlFor="o-note">Ghi chú<input className="input" id="o-note" value={f.note} onChange={(e) => set('note', e.target.value)} maxLength={2000} /></label>
+        {!editId && rows.length > 0 && <ShipRemindPicker r={remind} />}
 
         <div className="calc full">
           <div className="ln"><span>Tiền hàng ({rows.length} chiếc)</span><span>{vnd(goods)}</span></div>
