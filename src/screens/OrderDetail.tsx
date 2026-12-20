@@ -5,8 +5,8 @@
 // CR-001: mỗi dòng = 1 chiếc cụ thể; lãi = Σ(giá chốt − giá nhập ₫ hiện tại của chiếc) − ship shop chịu (A8, không chụp giá).
 // CR-011: − phí đơn (phí COD / phí khác shop chịu, set_order_fee; gửi có COD ⇒ DB tự điền phí COD mặc định).
 // CR-004: COD (ship_order p_cod_amount_vnd, set_order_cod, khoản thu method 'cod'), Hoàn hàng (return_order), hình thức thu.
-import { useCallback, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData, useStore } from '../data/store.tsx'
 import { errorMessage } from '../data/errors.ts'
 import type { OrderStatusDb, PaymentKindDb, PaymentMethodDb, PaymentRow } from '../data/types.ts'
@@ -22,8 +22,9 @@ import { MoreIcon } from './orders/OrderRow.tsx'
 import { bankCfg, bankName, downloadPng, qrMessageLines, QrImg, useVietQr, type BankCfg } from './orders/vietqr.tsx'
 import '../styles/orders.css'
 import { MoneyInput } from '../ui/MoneyInput.tsx'
+import { gcalUrl, remindAt, ShipRemindPicker, useShipRemind } from './orders/shipReminder.tsx'
 
-type SheetKind = 'menu' | 'ship' | 'done' | 'cancel' | 'pay' | 'info' | 'cod' | 'fee' | 'return' | 'qr' | 'del1' | 'del2' | { copy: string } | { delPay: PaymentRow }
+type SheetKind = 'menu' | 'remind' | 'ship' | 'done' | 'cancel' | 'pay' | 'info' | 'cod' | 'fee' | 'return' | 'qr' | 'del1' | 'del2' | { copy: string } | { delPay: PaymentRow }
 const fmt = (n: number) => (n > 0 ? n.toLocaleString('vi-VN') : '')
 /** Ô tiền ₫: trống ⇒ 0; sai / âm / lẻ ⇒ null. */
 const money0 = (v: string) => {
@@ -45,7 +46,12 @@ function OrderDetailView({ id }: { id: string }) {
   const nav = useNavigate()
   const desk = useIsDesk()
   const lk = useMemo(() => makeLookup(d), [d])
-  const [sheet, setSheet] = useState<SheetKind | null>(null)
+  // CR-026: ?nhac=<ms> (vừa tạo đơn có giờ nhắc) ⇒ mở sẵn sheet Nhắc gửi hàng với giờ đó
+  const [sp, setSp] = useSearchParams()
+  const nhac = Number(sp.get('nhac')) || 0
+  const [remindPreset] = useState<Date | null>(() => (nhac > Date.now() ? new Date(nhac) : null))
+  const [sheet, setSheet] = useState<SheetKind | null>(() => (nhac > Date.now() ? 'remind' : null))
+  useEffect(() => { if (sp.has('nhac')) setSp({}, { replace: true }) }, [sp, setSp])
   const [busy, setBusy] = useState(false)
   const close = useCallback(() => setSheet(null), [])
 
@@ -244,6 +250,9 @@ function OrderDetailView({ id }: { id: string }) {
             {(o.status === 'preorder' || o.status === 'confirmed') && (
               <button className="li" onClick={() => nav(`/don/${o.id}/sua`)}><span className="main"><b>Sửa đơn</b><span className="s">Khách, chiếc, giá chốt, ship</span></span><Icon name="chev" size={16} /></button>
             )}
+            {(o.status === 'preorder' || o.status === 'confirmed') && (
+              <button className="li" id="od-remind" onClick={() => setSheet('remind')}><span className="main"><b>Nhắc gửi hàng</b><span className="s">Tạo Lời nhắc iPhone để nhớ mang đi gửi</span></span><Icon name="chev" size={16} /></button>
+            )}
             <button className="li" onClick={() => setSheet('info')}><span className="main"><b>Sửa mã vận đơn / ghi chú</b><span className="s">{o.tracking_no || 'Chưa có mã vận đơn'}</span></span><Icon name="chev" size={16} /></button>
             {o.status === 'shipped' && (
               <button className="li" onClick={() => setSheet('cod')}><span className="main"><b>Sửa tiền COD</b><span className="s">{o.cod_amount_vnd > 0 ? `Shipper thu ${vnd(o.cod_amount_vnd)}` : 'Không thu COD'}</span></span><Icon name="chev" size={16} /></button>
@@ -345,6 +354,9 @@ function OrderDetailView({ id }: { id: string }) {
             }
             await reload()
           }, `Đã ghi ${PAY_LABEL[kind].toLowerCase()} ${vnd(amount)}, ${PAY_METHOD_LABEL[method].toLowerCase()}${method === 'cod' && codFee ? `, phí rút COD ${vnd(codFee)}` : ''}`)} />
+      )}
+      {sheet === 'remind' && (
+        <RemindSheet onClose={close} preset={remindPreset} orderUrl={`${location.origin}${location.pathname}#/don/${o.id}`} title={`Gửi hàng ${code} · ${c?.fb_name ?? s.customer_name}${(s.unit_codes ?? []).length ? ` · ${[...new Set(d.unitView.filter((u) => u.holding_order_id === o.id).map((u) => u.model_name))].join(', ')}` : ''}`} />
       )}
       {sheet === 'info' && (
         <InfoSheet onClose={close} busy={busy} tracking={o.tracking_no ?? ''} note={o.note ?? ''} version={o.version}
@@ -733,6 +745,22 @@ function QrSheet({ onClose, cfg, amount, code, codPending, onOpenSettings, onCop
           {codPending > 0 ? ` Đã trừ ${vnd(codPending)} COD shipper thu hộ.` : ''} Khi tiền về, bấm “Thu tiền” để ghi.
         </p>
       </div>
+    </Sheet>
+  )
+}
+
+/** CR-026: tạo Lời nhắc iPhone "Gửi hàng D-0xx" cho đơn đã chốt / đặt trước (phím tắt "Nhắc gửi hàng"). */
+function RemindSheet({ onClose, title, preset, orderUrl }: { onClose: () => void; title: string; preset: Date | null; orderUrl: string }) {
+  const r = useShipRemind(preset)
+  const at = remindAt(r.when, r.custom)
+  return (
+    <Sheet title="Nhắc gửi hàng" onClose={onClose} closeLabel="Để sau"
+      footer={at
+        ? <a className="btn btn-primary btn-block" id="remind-ok" href={gcalUrl(at, title, orderUrl)} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(onClose, 300)}>Thêm vào Google Calendar</a>
+        : <button className="btn btn-primary btn-block" disabled>Thêm vào Google Calendar</button>}>
+      <p className="muted small" style={{ margin: 0 }}>{title}</p>
+      <ShipRemindPicker r={r} id="od-remind" after />
+      <p className="hint">Bên Google: kiểm tra đúng tài khoản lịch đang nối với Kindle rồi bấm Lưu.</p>
     </Sheet>
   )
 }
