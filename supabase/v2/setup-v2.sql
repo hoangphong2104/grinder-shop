@@ -146,6 +146,8 @@ commit;
 --   trừ phí COD (phí hỏi khi ghi nhận tiền COD).
 -- Gộp thêm CR-027 (021_kindle_bags_claude.sql): kindle_snapshot.open_bags (mọi gói đang mở + cỡ xay), kindle_config.show_claude
 --   (ẩn / hiện Claude usage, kindle_app_set_claude).
+-- Gộp thêm CR-028 (022_bag_recipe.sql): công thức pha riêng từng gói (coffee_bags.dose_g … phin_temp_c), kindle_snapshot
+--   lấy công thức của gói (trống ⇒ công thức chung).
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2898,7 +2900,13 @@ begin
       select to_jsonb(c) - 'user_id' - 'version'
              || case when b.id is null then '{}'::jsonb
                      else jsonb_build_object('bean_name', b.bean_name, 'roaster', b.roaster, 'roast_date', b.roast_date,
-                                             'bag_g', b.bag_g, 'opened_at', b.opened_at, 'finished_at', b.finished_at) end
+                                             'bag_g', b.bag_g, 'opened_at', b.opened_at, 'finished_at', b.finished_at)
+                          -- CR-028: công thức riêng của gói (trống ⇒ công thức chung của quầy)
+                          || (select coalesce(jsonb_object_agg(f.key, f.value), '{}'::jsonb)
+                                from jsonb_each(to_jsonb(b)) f
+                               where f.key in ('dose_g','yield_g','time_s','temp_c','pour_dose_g','pour_water_g','pour_time_s',
+                                               'pour_temp_c','phin_dose_g','phin_water_g','phin_time_s','phin_temp_c')
+                                 and f.value <> 'null'::jsonb) end
              || jsonb_build_object('grind', coalesce((
                   select jsonb_agg(jsonb_build_object('brew', coalesce(nullif(btrim(s.brew), ''), 'Espresso'), 'grinder', g.name,
                                                       'kind', g.kind, 'setting', s.setting)
@@ -2923,6 +2931,11 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object(
                'bean_name', b.bean_name, 'roaster', b.roaster, 'roast_date', b.roast_date, 'opened_at', b.opened_at,
                'current', coalesce(b.id = cb.bag_id, false),
+               -- CR-028: công thức của gói, thiếu thì lấy công thức chung của quầy
+               'recipe', (select coalesce(jsonb_object_agg(f.key, coalesce(nullif(f.value, 'null'::jsonb), to_jsonb(cb) -> f.key)), '{}'::jsonb)
+                            from jsonb_each(to_jsonb(b)) f
+                           where f.key in ('dose_g','yield_g','time_s','temp_c','pour_dose_g','pour_water_g','pour_time_s',
+                                           'pour_temp_c','phin_dose_g','phin_water_g','phin_time_s','phin_temp_c')),
                'grind', coalesce((
                   select jsonb_agg(jsonb_build_object('brew', coalesce(nullif(btrim(s.brew), ''), 'Espresso'), 'grinder', g.name,
                                                       'kind', g.kind, 'setting', s.setting)
@@ -3277,5 +3290,30 @@ begin
 end $$;
 revoke execute on function public.kindle_app_set_claude(boolean) from public, anon;
 grant execute on function public.kindle_app_set_claude(boolean) to authenticated;
+
+-- CR-028: công thức pha riêng từng gói hạt (espresso / pour over / phin). Trống ⇒ dùng công thức chung của quầy (coffee_bar).
+-- Backfill: gói đang mở / đang pha chưa có công thức ⇒ chép công thức chung hiện tại.
+alter table public.coffee_bags add column if not exists dose_g numeric(4,1) check (dose_g > 0 and dose_g < 100);
+alter table public.coffee_bags add column if not exists yield_g numeric(5,1) check (yield_g > 0 and yield_g < 1000);
+alter table public.coffee_bags add column if not exists time_s int check (time_s between 1 and 600);
+alter table public.coffee_bags add column if not exists temp_c numeric(4,1) check (temp_c between 50 and 100);
+alter table public.coffee_bags add column if not exists pour_dose_g numeric(4,1) check (pour_dose_g > 0 and pour_dose_g < 100);
+alter table public.coffee_bags add column if not exists pour_water_g int check (pour_water_g between 1 and 2000);
+alter table public.coffee_bags add column if not exists pour_time_s int check (pour_time_s between 1 and 1800);
+alter table public.coffee_bags add column if not exists pour_temp_c numeric(4,1) check (pour_temp_c between 50 and 100);
+alter table public.coffee_bags add column if not exists phin_dose_g numeric(4,1) check (phin_dose_g > 0 and phin_dose_g < 100);
+alter table public.coffee_bags add column if not exists phin_water_g int check (phin_water_g between 1 and 2000);
+alter table public.coffee_bags add column if not exists phin_time_s int check (phin_time_s between 1 and 1800);
+alter table public.coffee_bags add column if not exists phin_temp_c numeric(4,1) check (phin_temp_c between 50 and 100);
+grant insert (dose_g, yield_g, time_s, temp_c, pour_dose_g, pour_water_g, pour_time_s, pour_temp_c,
+              phin_dose_g, phin_water_g, phin_time_s, phin_temp_c) on public.coffee_bags to authenticated;
+grant update (dose_g, yield_g, time_s, temp_c, pour_dose_g, pour_water_g, pour_time_s, pour_temp_c,
+              phin_dose_g, phin_water_g, phin_time_s, phin_temp_c) on public.coffee_bags to authenticated;
+update public.coffee_bags b
+   set dose_g = c.dose_g, yield_g = c.yield_g, time_s = c.time_s, temp_c = c.temp_c,
+       pour_dose_g = c.pour_dose_g, pour_water_g = c.pour_water_g, pour_time_s = c.pour_time_s, pour_temp_c = c.pour_temp_c,
+       phin_dose_g = c.phin_dose_g, phin_water_g = c.phin_water_g, phin_time_s = c.phin_time_s, phin_temp_c = c.phin_temp_c
+  from public.coffee_bar c
+ where c.user_id = b.user_id and b.finished_at is null and b.dose_g is null and (b.opened_at is not null or b.id = c.bag_id);
 
 commit;
