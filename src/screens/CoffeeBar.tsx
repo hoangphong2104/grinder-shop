@@ -36,6 +36,17 @@ function currentBean(d: DbData) {
   }
 }
 
+const RECIPE_KEYS = ['dose_g', 'yield_g', 'time_s', 'temp_c', 'pour_dose_g', 'pour_water_g', 'pour_time_s', 'pour_temp_c',
+  'phin_dose_g', 'phin_water_g', 'phin_time_s', 'phin_temp_c'] as const
+/** CR-028: công thức hiệu lực của gói = trường của gói, trống thì lấy công thức chung của quầy. */
+function recipeOf(cb: CoffeeBarRow | null, bag: CoffeeBagRow | null): CoffeeBarRow | null {
+  if (!cb || !bag) return cb
+  const out: Record<string, unknown> = { ...cb }
+  for (const k of RECIPE_KEYS) if (bag[k] != null) out[k] = bag[k]
+  return out as unknown as CoffeeBarRow
+}
+const openBags = (d: DbData) => (d.coffeeBags ?? []).filter((b) => b.opened_at && !b.finished_at)
+
 /** Công thức 1 cách pha, dạng chữ ngắn; null = chưa đặt. */
 function recipeText(cb: CoffeeBarRow | null, k: BrewKey): string | null {
   if (!cb) return null
@@ -101,7 +112,7 @@ export default function CoffeeBar() {
           </div>
           <div className="cb-brews">
             {BREW_TABS.map(([label, k]) => {
-              const rt = recipeText(cb, k)
+              const rt = recipeText(recipeOf(cb, cur.bag), k)
               const gs = grindsFor(d, cur.name, label)
               if (k !== 'espresso' && !rt && !gs.length) return null
               return (
@@ -211,14 +222,24 @@ function PickBagSheet({ title, onClose }: { title: string; onClose: () => void }
 function RecipeSheet({ tab: tab0, onClose }: { tab: BrewKey; onClose: () => void }) {
   const d = useData()
   const { busy, run } = useRun()
-  const cb = d.coffeeBar ?? null
+  const cb0 = d.coffeeBar ?? null
+  // CR-028: công thức riêng từng gói - chọn gói (mặc định gói đang pha), lưu vào gói đó
+  const bags = openBags(d)
+  const curId = currentBean(d).bag?.id ?? null
+  const [bagId, setBagId] = useState<string | null>(curId ?? bags[0]?.id ?? null)
+  const bag = bagId ? (d.coffeeBags ?? []).find((b) => b.id === bagId) ?? null : null
+  const initOf = (b: CoffeeBagRow | null) => {
+    const cb = recipeOf(cb0, b)
+    return {
+      dose_g: n1(cb?.dose_g ?? 18), yield_g: n1(cb?.yield_g ?? 36), time_s: n1(cb?.time_s ?? 28), temp_c: n1(cb?.temp_c ?? 93), note: cb0?.note ?? '',
+      pour_dose_g: n1(cb?.pour_dose_g), pour_water_g: n1(cb?.pour_water_g), pour_time_s: n1(cb?.pour_time_s), pour_temp_c: n1(cb?.pour_temp_c),
+      phin_dose_g: n1(cb?.phin_dose_g), phin_water_g: n1(cb?.phin_water_g), phin_time_s: n1(cb?.phin_time_s), phin_temp_c: n1(cb?.phin_temp_c),
+      rest_days: n1(cb0?.rest_days ?? 7), peak_days: n1(cb0?.peak_days ?? 35),
+    } as Record<string, string>
+  }
   const [tab, setTab] = useState<BrewKey>(tab0)
-  const [f, setF] = useState<Record<string, string>>(() => ({
-    dose_g: n1(cb?.dose_g ?? 18), yield_g: n1(cb?.yield_g ?? 36), time_s: n1(cb?.time_s ?? 28), temp_c: n1(cb?.temp_c ?? 93), note: cb?.note ?? '',
-    pour_dose_g: n1(cb?.pour_dose_g), pour_water_g: n1(cb?.pour_water_g), pour_time_s: n1(cb?.pour_time_s), pour_temp_c: n1(cb?.pour_temp_c),
-    phin_dose_g: n1(cb?.phin_dose_g), phin_water_g: n1(cb?.phin_water_g), phin_time_s: n1(cb?.phin_time_s), phin_temp_c: n1(cb?.phin_temp_c),
-    rest_days: n1(cb?.rest_days ?? 7), peak_days: n1(cb?.peak_days ?? 35),
-  }))
+  const [f, setF] = useState<Record<string, string>>(() => initOf(bag))
+  const chooseBag = (id: string) => { setBagId(id); setF(initOf((d.coffeeBags ?? []).find((b) => b.id === id) ?? null)) }
   const [errs, setErrs] = useState<Record<string, string>>({})
   const set = (k: string) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }))
   const field = (k: string, label: string, ph?: string) => (
@@ -249,12 +270,22 @@ function RecipeSheet({ tab: tab0, onClose }: { tab: BrewKey; onClose: () => void
     setErrs(e)
     const bad = Object.keys(e)[0]
     if (bad) { setTab(bad.startsWith('pour') ? 'pour' : bad.startsWith('phin') ? 'phin' : 'espresso'); return }
-    void run(() => writeBar(cb, row), 'Đã lưu công thức', onClose)
+    // Gói: lưu công thức vào gói; quầy: ghi chú + cửa sổ ngon (+ công thức chung làm mặc định cho gói mới)
+    const recipe = Object.fromEntries(RECIPE_KEYS.map((k) => [k, row[k] ?? null]))
+    void run(async () => {
+      if (bag) await updateVersioned('coffee_bags', bag.id, bag.version, recipe, 'Gói cà phê')
+      await writeBar(cb0, row)
+    }, bag ? `Đã lưu công thức ${bag.bean_name}` : 'Đã lưu công thức', onClose)
   }
 
   return (
     <Sheet title="Công thức" onClose={onClose} closeLabel="Huỷ"
       footer={<button className="btn btn-primary btn-block" id="rc-ok" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Xác nhận'}</button>}>
+      {bags.length > 1 && (
+        <div className="chips" role="radiogroup" aria-label="Gói hạt" style={{ flexWrap: 'wrap' }}>
+          {bags.map((b) => <button key={b.id} type="button" className="chip" role="radio" id={`rc-bag-${b.id}`} aria-checked={bagId === b.id} aria-pressed={bagId === b.id} onClick={() => chooseBag(b.id)}>{b.bean_name}{b.id === curId ? ' (đang pha)' : ''}</button>)}
+        </div>
+      )}
       <div className="seg" role="group" aria-label="Cách pha">
         {BREW_TABS.map(([label, k]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
       </div>

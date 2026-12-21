@@ -61,7 +61,11 @@ export interface CoffeeBarRow {
   phin_dose_g: number | null; phin_water_g: number | null; phin_time_s: number | null; phin_temp_c: number | null
 }
 /** CR-015 (013_coffee_log.sql) gói cà phê đã mua - mua bao lâu, mở / hết. */
-export interface CoffeeBagRow extends Row { bean_name: string; roaster: string | null; roast_date: string | null; bought_at: string; bag_g: number | null; price_vnd: number | null; opened_at: string | null; finished_at: string | null; note: string | null }
+export interface CoffeeBagRow extends Row { bean_name: string; roaster: string | null; roast_date: string | null; bought_at: string; bag_g: number | null; price_vnd: number | null; opened_at: string | null; finished_at: string | null; note: string | null
+  /** CR-028 công thức riêng của gói (null ⇒ công thức chung coffee_bar) */
+  dose_g?: number | null; yield_g?: number | null; time_s?: number | null; temp_c?: number | null
+  pour_dose_g?: number | null; pour_water_g?: number | null; pour_time_s?: number | null; pour_temp_c?: number | null
+  phin_dose_g?: number | null; phin_water_g?: number | null; phin_time_s?: number | null; phin_temp_c?: number | null }
 /** CR-015 cối dùng ở quầy: unit_id = cối trong kho lấy ra dùng tạm (null = cối riêng); ended_at = ngày trả về kho / thôi dùng. */
 export interface BarGrinderRow extends Row { unit_id: string | null; name: string; started_at: string; ended_at: string | null; note: string | null; /** CR-016 */ kind: GrinderKind }
 export type GrinderKind = 'coi' | 'may'
