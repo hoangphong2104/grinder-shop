@@ -31,6 +31,8 @@
 --   sổ quỹ 'intermediary_refund', refund_lot); v_lot_summary.paid_vnd / v_intermediary_balance trừ khoản hoàn.
 -- Gộp thêm CR-022 (019_delivery_cod_fee.sql): orders.delivery_method (gửi vận chuyển / tự giao); ship_order không tự
 --   trừ phí COD (phí hỏi khi ghi nhận tiền COD).
+-- Gộp thêm CR-027 (021_kindle_bags_claude.sql): kindle_snapshot.open_bags (mọi gói đang mở + cỡ xay), kindle_config.show_claude
+--   (ẩn / hiện Claude usage, kindle_app_set_claude).
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -2616,7 +2618,8 @@ declare
 begin
   select * into k from private.kindle_config where user_id = v_uid;
   return jsonb_build_object('configured', k.user_id is not null, 'mode', coalesce(k.mode, 'thuong'),
-                            'monthly_profit_target_vnd', k.monthly_profit_target_vnd, 'updated_at', k.updated_at);
+                            'monthly_profit_target_vnd', k.monthly_profit_target_vnd, 'updated_at', k.updated_at,
+                            'show_claude', coalesce((to_jsonb(k) ->> 'show_claude')::boolean, false));   -- CR-027
 end $$;
 
 -- p_mode null = giữ nguyên; p_profit_target_vnd null = giữ nguyên, 0 = bỏ mục tiêu.
@@ -2799,8 +2802,29 @@ begin
         left join public.coffee_bags b on b.id = c.bag_id
        where c.user_id = v_uid),
     -- CR-019: mức dùng gói Claude (phiên 5 giờ / 7 ngày) lần gần nhất status line Claude Code gửi lên (null = chưa gửi)
-    'claude_usage', case when k.claude_usage is null then null
+    -- CR-027: chỉ khi bật "Hiện Claude usage" trong app (mặc định tắt)
+    'claude_usage', case when k.claude_usage is null or not coalesce((to_jsonb(k) ->> 'show_claude')::boolean, false) then null
                          else k.claude_usage || jsonb_build_object('updated_at', k.claude_usage_at) end,
+    -- CR-027: mọi gói đang mở (chưa hết), gói đang pha trước, kèm cỡ xay đã lưu cho loại hạt đó trên các cối còn ở quầy
+    'open_bags', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'bean_name', b.bean_name, 'roaster', b.roaster, 'roast_date', b.roast_date, 'opened_at', b.opened_at,
+               'current', coalesce(b.id = cb.bag_id, false),
+               'grind', coalesce((
+                  select jsonb_agg(jsonb_build_object('brew', coalesce(nullif(btrim(s.brew), ''), 'Espresso'), 'grinder', g.name,
+                                                      'kind', g.kind, 'setting', s.setting)
+                                   order by case lower(coalesce(nullif(btrim(s.brew), ''), 'Espresso'))
+                                              when 'espresso' then 0 when 'pour over' then 1 when 'phin' then 2 else 3 end,
+                                            g.kind, g.name)
+                    from public.grind_settings s
+                    join public.bar_grinders g on g.id = s.grinder_id and g.ended_at is null
+                    left join public.coffee_bags sb on sb.id = s.bag_id
+                   where s.user_id = v_uid
+                     and lower(btrim(coalesce(s.bean_name, sb.bean_name, ''))) = lower(btrim(b.bean_name))), '[]'::jsonb))
+             order by coalesce(b.id = cb.bag_id, false) desc, b.opened_at desc, b.created_at desc), '[]'::jsonb)
+        from public.coffee_bags b
+        left join public.coffee_bar cb on cb.user_id = v_uid
+       where b.user_id = v_uid and b.opened_at is not null and b.finished_at is null),
     -- CR-020: Lời nhắc (Reminders) iPhone chưa xong, phím tắt iPhone gửi lên (null = chưa gửi)
     'reminders', case when k.reminders is null then null
                       else jsonb_build_object('items', k.reminders, 'updated_at', k.reminders_at) end);
@@ -3126,5 +3150,19 @@ begin
       public.payments, public.settings, public.notes, public.cash_entries;
   end if;
 end $$;
+
+-- CR-027: Kindle - ẩn / hiện khối Claude usage (mặc định ẩn), bật tắt ở app (Quầy cà phê → Kindle).
+alter table private.kindle_config add column if not exists show_claude boolean not null default false;
+create or replace function public.kindle_app_set_claude(p_show boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := private.require_uid();
+begin
+  if p_show is null then raise exception using errcode = 'P0001', message = 'INVALID_INPUT', detail = 'show'; end if;
+  update private.kindle_config set show_claude = p_show, updated_at = pg_catalog.now() where user_id = v_uid;
+  if not found then raise exception using errcode = 'P0001', message = 'KINDLE_NOT_CONFIGURED'; end if;
+  return public.kindle_app_state();
+end $$;
+revoke execute on function public.kindle_app_set_claude(boolean) from public, anon;
+grant execute on function public.kindle_app_set_claude(boolean) to authenticated;
 
 commit;
