@@ -84,7 +84,7 @@ begin
                      'ai_scan_reserve','ai_scan_finish','set_order_cod','return_order','pay_lot','delete_order',
                      'set_lot_local_ship','settle_cn_ship','revert_lot','revert_order','set_order_fee',
                      'kindle_new_token','kindle_app_state','kindle_app_set','kindle_set_mode','kindle_snapshot',
-                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot','kindle_app_set_claude','kindle_cron_check'))
+                     'kindle_set_claude_usage','kindle_set_reminders','refund_lot','kindle_app_set_claude','kindle_app_set_recipe','kindle_cron_check'))
                or (n.nspname = 'private' and p.proname in (
                      'today_vn','require_uid','check_version','touch_row','touch_model',
                      'recalc_lot','replay_variant_avg','lock_variants','variant_incoming','variant_reserved',

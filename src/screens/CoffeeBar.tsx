@@ -397,6 +397,11 @@ function KindleSection() {
       if ((data as { ok?: boolean } | null)?.ok) toast('Đang vẽ lại Kindle - khoảng 1–2 phút')
     } catch { /* lượt 15 phút vẫn cập nhật */ }
   }
+  // CR-029: ẩn / hiện công thức pha (18g → 36g …) trên Kindle
+  async function setRecipe(on: boolean) {
+    await call('kindle_app_set_recipe', { p_show: on }, on ? 'Kindle: hiện công thức pha' : 'Kindle: ẩn công thức pha')
+    await kick()
+  }
   // CR-027: ẩn / hiện khối Claude usage trên Kindle
   async function setClaude(on: boolean) {
     await call('kindle_app_set_claude', { p_show: on }, on ? 'Kindle: hiện Claude usage' : 'Kindle: ẩn Claude usage')
@@ -447,6 +452,13 @@ function KindleSection() {
               <input type="checkbox" className="switch" id="kindle-mode" aria-label="Chế độ bán hàng trên Kindle"
                 checked={st.mode === 'ban_hang'} disabled={busy || !st.configured}
                 onChange={(e) => void setMode(e.target.checked)} />
+            </div>
+            <div className="li" style={{ cursor: 'default' }}>
+              <div className="main"><b>Hiện công thức pha</b>
+                <div className="s">Dòng "18g → 36g · 28s · 93°C" dưới mỗi gói. Tắt thì Kindle chỉ hiện cỡ xay từng cối.</div></div>
+              <input type="checkbox" className="switch" id="kindle-recipe" aria-label="Hiện công thức pha trên Kindle"
+                checked={!!st.show_recipe} disabled={busy || !st.configured}
+                onChange={(e) => void setRecipe(e.target.checked)} />
             </div>
             <div className="li" style={{ cursor: 'default' }}>
               <div className="main"><b>Hiện Claude usage</b>

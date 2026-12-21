@@ -130,6 +130,8 @@ step "021_kindle_bags_claude.sql (lần 1 + 2) trên DB cài mới"; "${P[@]}" -
 step "test CR-027 trên DB cài mới"; "${P[@]}" -f "$HERE/29_kindle_bags_claude_tests.sql" >>"$LOG" 2>&1
 step "022_bag_recipe.sql (lần 1 + 2) trên DB cài mới"; "${P[@]}" -f "$V2/022_bag_recipe.sql" >>"$LOG" 2>&1; "${P[@]}" -f "$V2/022_bag_recipe.sql" >>"$LOG" 2>&1
 step "test CR-028 trên DB cài mới"; "${P[@]}" -f "$HERE/30_bag_recipe_tests.sql" >>"$LOG" 2>&1
+step "023_kindle_recipe_toggle.sql (lần 1 + 2) trên DB cài mới"; "${P[@]}" -f "$V2/023_kindle_recipe_toggle.sql" >>"$LOG" 2>&1; "${P[@]}" -f "$V2/023_kindle_recipe_toggle.sql" >>"$LOG" 2>&1
+step "test CR-029 trên DB cài mới"; "${P[@]}" -f "$HERE/31_kindle_recipe_toggle_tests.sql" >>"$LOG" 2>&1
 
 step "nâng cấp: DB v1 → v2 TRƯỚC CR-003 (fixtures/001_schema_v2_pre003.sql) + dữ liệu"
 "${PSQL[@]}" -d postgres -c "create database grinder_up" >/dev/null
@@ -191,13 +193,15 @@ step "nâng cấp: 021_kindle_bags_claude.sql lần 1 + 2"; "${U[@]}" -f "$V2/02
 step "nâng cấp: test CR-027 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/29_kindle_bags_claude_tests.sql" >>"$LOG" 2>&1
 step "nâng cấp: 022_bag_recipe.sql lần 1 + 2"; "${U[@]}" -f "$V2/022_bag_recipe.sql" >>"$LOG" 2>&1; "${U[@]}" -f "$V2/022_bag_recipe.sql" >>"$LOG" 2>&1
 step "nâng cấp: test CR-028 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/30_bag_recipe_tests.sql" >>"$LOG" 2>&1
+step "nâng cấp: 023_kindle_recipe_toggle.sql lần 1 + 2"; "${U[@]}" -f "$V2/023_kindle_recipe_toggle.sql" >>"$LOG" 2>&1; "${U[@]}" -f "$V2/023_kindle_recipe_toggle.sql" >>"$LOG" 2>&1
+step "nâng cấp: test CR-029 trên DB đã nâng cấp"; "${U[@]}" -f "$HERE/31_kindle_recipe_toggle_tests.sql" >>"$LOG" 2>&1
 
-step "so schema public + private: cài mới (setup-v2) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 + 019 + 020 + 021 + 022"
+step "so schema public + private: cài mới (setup-v2) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 + 019 + 020 + 021 + 022 + 023"
 dump() { "$PGBIN/pg_dump" -h "$BASE" -p "$PORT" -U postgres -d "$1" --schema-only --no-owner -n public -n private \
            | grep -vE '^(--|\\restrict|\\unrestrict)' | sed '/^$/d'; }
 dump grinder > "$BASE/schema_fresh.sql"; dump grinder_up > "$BASE/schema_up.sql"
 if [ -s "$BASE/schema_fresh.sql" ] && diff -u "$BASE/schema_fresh.sql" "$BASE/schema_up.sql" >> "$LOG" 2>&1; then
-  echo "PASS: schema giống hệt: cài mới (001 có CR-003 + CR-004 + CR-005 + CR-007 + CR-008 + CR-009 + CR-010 + CR-011 + CR-013 + CR-014 + CR-015 + CR-016 + CR-017 + CR-019 + CR-020 + CR-021 + CR-022 + CR-023 + CR-027 + CR-028) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 + 019 + 020 + 021 + 022 ($(wc -l < "$BASE/schema_fresh.sql" | tr -d ' ') dòng pg_dump)" | tee -a "$LOG"
+  echo "PASS: schema giống hệt: cài mới (001 có CR-003 + CR-004 + CR-005 + CR-007 + CR-008 + CR-009 + CR-010 + CR-011 + CR-013 + CR-014 + CR-015 + CR-016 + CR-017 + CR-019 + CR-020 + CR-021 + CR-022 + CR-023 + CR-027 + CR-028 + CR-029) = v2 cũ + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 + 019 + 020 + 021 + 022 + 023 ($(wc -l < "$BASE/schema_fresh.sql" | tr -d ' ') dòng pg_dump)" | tee -a "$LOG"
 else
   echo "FAIL: schema cài mới khác v2 cũ + 002 + 003 + 004 + 005 (xem diff trong log)" | tee -a "$LOG"; exit 1
 fi

@@ -22,3 +22,4 @@
 020_kindle_cron.sql
 021_kindle_bags_claude.sql
 022_bag_recipe.sql
+023_kindle_recipe_toggle.sql
