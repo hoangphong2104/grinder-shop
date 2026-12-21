@@ -360,6 +360,17 @@ function KindleSection() {
     }
   }
   // Đổi chế độ ⇒ nhờ GitHub vẽ lại Kindle ngay (Edge Function kindle-refresh). Chưa cấu hình / lỗi ⇒ đổi ở lượt 15 phút.
+  async function kick() {
+    try {
+      const { data } = await supabase.functions.invoke('kindle-refresh', { body: {} })
+      if ((data as { ok?: boolean } | null)?.ok) toast('Đang vẽ lại Kindle - khoảng 1–2 phút')
+    } catch { /* lượt 15 phút vẫn cập nhật */ }
+  }
+  // CR-027: ẩn / hiện khối Claude usage trên Kindle
+  async function setClaude(on: boolean) {
+    await call('kindle_app_set_claude', { p_show: on }, on ? 'Kindle: hiện Claude usage' : 'Kindle: ẩn Claude usage')
+    await kick()
+  }
   async function setMode(on: boolean) {
     await call('kindle_app_set', { p_mode: on ? 'ban_hang' : 'thuong' }, on ? 'Kindle: bật chế độ bán hàng' : 'Kindle: về chế độ thường')
     try {
@@ -405,6 +416,13 @@ function KindleSection() {
               <input type="checkbox" className="switch" id="kindle-mode" aria-label="Chế độ bán hàng trên Kindle"
                 checked={st.mode === 'ban_hang'} disabled={busy || !st.configured}
                 onChange={(e) => void setMode(e.target.checked)} />
+            </div>
+            <div className="li" style={{ cursor: 'default' }}>
+              <div className="main"><b>Hiện Claude usage</b>
+                <div className="s">Mức dùng gói Claude (phiên 5 giờ / tuần) - số chỉ cập nhật khi dùng Claude Code trên máy tính.</div></div>
+              <input type="checkbox" className="switch" id="kindle-claude" aria-label="Hiện Claude usage trên Kindle"
+                checked={!!st.show_claude} disabled={busy || !st.configured}
+                onChange={(e) => void setClaude(e.target.checked)} />
             </div>
           </div>
           <p className="hint">Đổi chế độ ⇒ Kindle vẽ lại ngay (khoảng 1–2 phút, cần cài token GitHub - README của kindle-dashboard); các thay đổi khác cập nhật trong khoảng 15 phút.</p>

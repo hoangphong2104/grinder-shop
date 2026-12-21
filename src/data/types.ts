@@ -68,7 +68,7 @@ export type GrinderKind = 'coi' | 'may'
 /** CR-015 mức xay: số click / vòng của 1 cối cho 1 gói (bag_id) hoặc loại cà ghi tay (bean_name), kèm cách pha. */
 export interface GrindSettingRow extends Row { grinder_id: string; bag_id: string | null; bean_name: string | null; setting: string; brew: string | null; note: string | null }
 /** CR-014 kindle_app_state() */
-export interface KindleState { configured: boolean; mode: 'thuong' | 'ban_hang'; monthly_profit_target_vnd: number | null; updated_at: string | null }
+export interface KindleState { configured: boolean; mode: 'thuong' | 'ban_hang'; monthly_profit_target_vnd: number | null; updated_at: string | null; /** CR-027 */ show_claude?: boolean }
 export type NoteColor = 'default' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
 export interface NoteRow { id: string; user_id: string; body: string; is_pinned: boolean; created_at: string; updated_at: string; version: number ; /** 004: màu thẻ */ color: NoteColor }
 export interface SettingsRow { user_id: string; ai_scan_enabled: boolean; ai_scan_monthly_cap: number; ai_confidence_threshold: number; default_ship_fee_payer: ShipPayerDb; /** CR-003 phí mua hộ mặc định % cho lô mới */ default_buying_fee_pct: number
