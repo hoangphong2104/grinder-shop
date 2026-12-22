@@ -57,11 +57,13 @@ export default function Debt() {
   const [cashForm, setCashForm] = useState<{ kind: ManualKind; entry?: CashEntryRow } | null>(null)
   const [autoInfo, setAutoInfo] = useState<CashEntryRow | null>(null)
   const [txnForm, setTxnForm] = useState<{ kind: 'transfer' | 'adjustment'; txn?: TxnRow } | null>(params.get('chuyen') === '1' ? { kind: 'transfer' } : null)
-  const [settle, setSettle] = useState(false)
+  // ?tattoan=1 (Tổng quan › Chưa tất toán ship TQ → VN › Xem tất cả) mở ngay danh sách cối chưa tất toán
+  const [settle, setSettle] = useState(params.get('tattoan') === '1')
 
   // ?chuyen=1 (link cũ) mở ngay sheet ghi chuyển tiền trung gian
   useEffect(() => {
     if (params.get('chuyen') === '1') { setTxnForm({ kind: 'transfer' }); setParams({}, { replace: true }) }
+    if (params.get('tattoan') === '1') { setSettle(true); setParams({}, { replace: true }) }
   }, [params, setParams])
   const closeCash = useCallback(() => setCashForm(null), [])
   const closeAuto = useCallback(() => setAutoInfo(null), [])
