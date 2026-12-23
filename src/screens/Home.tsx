@@ -93,7 +93,7 @@ export default function Home() {
   // CR-006: 1 lô = 1 cối ⇒ việc của lô hiện theo cối
   const unitsOf = (ids: string[]) => d.unitView.filter((u) => ids.includes(u.lot_id))
   const noShipU = unitsOf(noShip.map((l) => l.id))
-  add({ key: 'noship', title: 'Chưa tất toán ship TQ → VN', tone: 'way', count: noShipU.length, more: '/congno', rows: noShipU.slice(0, PER_GROUP).map((u) => <UnitRow key={u.unit_id} d={d} u={u} />) })
+  add({ key: 'noship', title: 'Chưa tất toán ship TQ → VN', tone: 'way', count: noShipU.length, more: '/congno?tattoan=1', rows: noShipU.slice(0, PER_GROUP).map((u) => <UnitRow key={u.unit_id} d={d} u={u} />) })
 
   const lateLotIds = new Set(d.lotSummary.filter((s) => s.is_lot_late).map((s) => s.lot_id))
   const lateLots = d.lots.filter((l) => lateLotIds.has(l.id)).sort((a, b) => a.ordered_at.localeCompare(b.ordered_at))
