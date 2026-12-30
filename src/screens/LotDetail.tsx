@@ -12,10 +12,10 @@ import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Icon } from '../ui/icons.tsx'
 import type { DbData, UnitViewRow } from '../data/types.ts'
 import { ConditionChip, LOT_FLOW, LotChip, UnitChip } from '../ui/status.tsx'
-import { cny, dmy, pct, tr, vnd } from '../ui/format.ts'
+import { dmy, pct, tr, vnd } from '../ui/format.ts'
 import { roundVnd, unitCostBeforeShip } from '../domain/index.ts'
 import { errorMessage } from '../data/errors.ts'
-import { codesText, daysOpen, isOpen, LOT_SHORT, lotFeePct, lotWarnings, modelsText, nextStatus, revertLabel, sellerOf, summaryOf, UnitCost, UnitCounts, UnitRow2, unitsOfLot, useIsDesk } from './lots/common.tsx'
+import { CUR_SYM, lotCur, priceIn, priceRate, codesText, daysOpen, isOpen, LOT_SHORT, lotFeePct, lotWarnings, modelsText, nextStatus, revertLabel, sellerOf, summaryOf, UnitCost, UnitCounts, UnitRow2, unitsOfLot, useIsDesk } from './lots/common.tsx'
 import { useLotFlow } from './lots/LotFlow.tsx'
 import { PayLotButton, RefundLotButton } from './lots/PayLot.tsx'
 import '../styles/lots.css'
@@ -113,7 +113,7 @@ export default function LotDetail() {
             </div>
             {l.status === 'cancelled' && <div className="warn-box">Lô đã huỷ{l.cancelled_at ? ` ngày ${dmy(l.cancelled_at.slice(0, 10))}` : ''} - không tính vào tồn và công nợ.</div>}
             <div className="calc">
-              <div className="ln"><span>Tiền hàng, {cny(Number(sum?.total_cny ?? 0))} × {rate.toLocaleString('vi-VN')}</span><span>{vnd(sum?.goods_vnd ?? 0)}</span></div>
+              <div className="ln"><span>Tiền hàng, {priceRate(lotCur(l), Number(sum?.total_cny ?? 0), rate)}</span><span>{vnd(sum?.goods_vnd ?? 0)}</span></div>
               <div className="ln"><span>Phí mua hộ {pct(feePct)}</span><span>{vnd(sum?.buying_fee_vnd ?? 0)}</span></div>
               <div className="ln"><span>Ship TQ → VN</span><span>{l.ship_fee_vnd == null ? <span className="muted">chưa tất toán</span> : vnd(l.ship_fee_vnd)}</span></div>
               <div className="ln"><span>Ship kho VN → Lumi</span><span>{l.local_ship_vnd ? vnd(l.local_ship_vnd) : <span className="muted">chưa có</span>}</span></div>
@@ -157,7 +157,7 @@ export default function LotDetail() {
         {!units.length
           ? <div className="empty">Lô chưa có chiếc nào{open ? <> - bấm <Link className="link-btn" to={`/lo/${l.id}/sua`}>Sửa lô</Link> để thêm nhóm chiếc.</> : '.'}</div>
           : desk ? <UnitTable d={d} units={units} /> : <div className="ulist">{units.map((u) => <UnitRow2 key={u.unit_id} d={d} u={u} />)}</div>}
-        {units.length > 0 && l.status !== 'cancelled' && <CostBreakdown units={units} rate={rate} feePct={feePct} shipPer={l.ship_fee_vnd == null && !l.local_ship_vnd ? null : roundVnd(((l.ship_fee_vnd ?? 0) + (l.local_ship_vnd ?? 0)) / units.length)} />}
+        {units.length > 0 && l.status !== 'cancelled' && <CostBreakdown cur={lotCur(l)} units={units} rate={rate} feePct={feePct} shipPer={l.ship_fee_vnd == null && !l.local_ship_vnd ? null : roundVnd(((l.ship_fee_vnd ?? 0) + (l.local_ship_vnd ?? 0)) / units.length)} />}
         {l.status === 'received' && units.length > 0 && <p className="hint">Sửa giá nhập ₫ (sửa tay), giá bán dự kiến, seri, tình trạng: bấm vào chiếc.</p>}
       </div>
 
@@ -180,7 +180,7 @@ export default function LotDetail() {
 
 /** LOT-S3: giá nhập từng chiếc = ¥ × tỷ giá + phí mua hộ % + ship ÷ số chiếc (gom theo model + giá ¥; chiếc sửa tay riêng).
  *  Số ₫ lấy từ v_units (DB tính); chỉ phần "trước ship" tính lại ở client để hiện cách cộng. */
-function CostBreakdown({ units, rate, feePct, shipPer }: { units: UnitViewRow[]; rate: number; feePct: number; shipPer: number | null }) {
+function CostBreakdown({ units, rate, feePct, shipPer, cur = 'CNY' }: { units: UnitViewRow[]; rate: number; feePct: number; shipPer: number | null; cur?: ReturnType<typeof lotCur> }) {
   const groups = new Map<string, { codes: string[]; prefix: string; cny: number; cost: number }>()
   for (const u of units) {
     if (u.cost_is_overridden) continue
@@ -199,7 +199,7 @@ function CostBreakdown({ units, rate, feePct, shipPer }: { units: UnitViewRow[];
           return (
             <div className="cb" key={`${g.prefix}|${g.cny}`}>
               <div className="ln"><span>{codesText(g.codes, 3)}</span><span>{vnd(g.cost)}{shipPer == null ? ' + ship' : ''}</span></div>
-              <div className="formula">{cny(g.cny)} × {rate.toLocaleString('vi-VN')}{feePct > 0 ? ` + ${pct(feePct)}` : ''} = {tr(base)} + ship {shipPer != null ? tr(shipPer) : 'chưa có'}</div>
+              <div className="formula">{priceRate(cur, g.cny, rate)}{feePct > 0 ? ` + ${pct(feePct)}` : ''} = {tr(base)} + ship {shipPer != null ? tr(shipPer) : 'chưa có'}</div>
             </div>
           )
         })}
@@ -220,10 +220,11 @@ const holderCode = (d: DbData, u: UnitViewRow) => (u.holding_order_id ? d.orderC
 /** Bảng chiếc (máy tính): mã → chi tiết chiếc; chip giữ/bán → đơn. CR-004: cột Tình trạng. */
 function UnitTable({ d, units }: { d: DbData; units: UnitViewRow[] }) {
   const nav = useNavigate()
+  const curOf = (u?: UnitViewRow) => lotCur(u ? d.lots.find((x) => x.id === u.lot_id) : null)
   return (
     <div className="tbl-wrap">
       <table className="tbl">
-        <thead><tr><th>Mã</th><th>Model</th><th>Tình trạng</th><th className="r">Giá ¥</th><th className="r">Giá nhập ₫</th><th className="r">Giá bán dự kiến</th><th>Trạng thái</th></tr></thead>
+        <thead><tr><th>Mã</th><th>Model</th><th>Tình trạng</th><th className="r">Giá {CUR_SYM[curOf(units[0])]}</th><th className="r">Giá nhập ₫</th><th className="r">Giá bán dự kiến</th><th>Trạng thái</th></tr></thead>
         <tbody>
           {units.map((u) => {
             const go = () => nav(`/kho/${u.unit_id}`)
@@ -233,7 +234,7 @@ function UnitTable({ d, units }: { d: DbData; units: UnitViewRow[] }) {
                 <td><Link className="link-btn" to={`/kho/${u.unit_id}`} onClick={(e) => e.stopPropagation()}>{u.code}</Link>{u.serial_no ? <span className="muted small">, {u.serial_no}</span> : null}</td>
                 <td>{u.model_name}</td>
                 <td><ConditionChip c={u.condition ?? 'new'} /></td>
-                <td className="r">{cny(Number(u.price_cny))}</td>
+                <td className="r">{priceIn(curOf(u), Number(u.price_cny))}</td>
                 <td className="r"><UnitCost u={u} /></td>
                 <td className="r">{u.list_price_vnd != null ? vnd(u.list_price_vnd) : '-'}</td>
                 <td>

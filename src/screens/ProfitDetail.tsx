@@ -8,7 +8,8 @@ import type { DbData, OrderSummaryRow, UnitViewRow } from '../data/types.ts'
 import { allMonthProfits, monthProfit, orderProfitParts } from '../domain/index.ts'
 import { Shell } from '../ui/Shell.tsx'
 import { Icon } from '../ui/icons.tsx'
-import { cny, dmy, pct, todayVn, tr, vnd } from '../ui/format.ts'
+import { dmy, pct, todayVn, tr, vnd } from '../ui/format.ts'
+import { lotCur, priceRate } from './lots/common.tsx'
 import { Row2, Tx, signed, signedVnd, useDesk } from './overview/common.tsx'
 
 const addMonths = (ym: string, k: number) => {
@@ -30,7 +31,7 @@ function UnitCost({ d, u }: { d: DbData; u: UnitViewRow }) {
   const lot = d.lots.find((l) => l.id === u.lot_id)
   const n = d.lotSummary.find((l) => l.lot_id === u.lot_id)?.total_qty || 1
   const fee = Number(lot?.buying_fee_pct ?? 0)
-  const parts = [`${cny(Number(u.price_cny))} × ${Number(u.exchange_rate).toLocaleString('vi-VN')}`]
+  const parts = [priceRate(lotCur(lot), Number(u.price_cny), Number(u.exchange_rate))]
   if (fee > 0) parts.push(`phí mua hộ ${pct(fee)}`)
   parts.push(lot?.ship_fee_vnd != null ? `ship TQ → VN ${vnd(Math.round(lot.ship_fee_vnd / n))}` : 'ship TQ → VN chưa nhập')
   if (lot?.local_ship_vnd) parts.push(`ship VN → Lumi ${vnd(Math.round(lot.local_ship_vnd / n))}`)

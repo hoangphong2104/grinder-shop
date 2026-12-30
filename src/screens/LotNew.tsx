@@ -16,7 +16,7 @@ import { Icon } from '../ui/icons.tsx'
 import { UnitChip } from '../ui/status.tsx'
 import { parseNum, pct, todayVn, vnd } from '../ui/format.ts'
 import { autoUnitCost, formatUnitCode, isBuyingFeePct, lotBuyingFeeVnd, lotGoodsVnd, lotPayable, type Unit } from '../domain/index.ts'
-import { codesText, lotFeePct, rangeText, unitsOfLot } from './lots/common.tsx'
+import { codesText, CUR_LABEL, CUR_SYM, lotCur, lotFeePct, rangeText, unitsOfLot, type LotCur } from './lots/common.tsx'
 import { MAX_GROUP_ITEMS } from './lots/LotFlow.tsx'
 import { errText, RpcError, useRpcDetail } from './lots/rpc.ts'
 import { invokeScan, matchModelByAlias, MAX_TEXT, uploadScreenshot, type ScanResponse } from './lots/scan.ts'
@@ -34,6 +34,7 @@ interface UnitDraft {
 interface Draft {
   url: string; title: string; sellerNick: string; region: string; groups: GroupDraft[]; units: UnitDraft[]
   rate: string; feePct: string; /** CR-009 ship Kho VN → Lumi (shop trả ngay) */ localShip: string; orderedAt: string; note: string
+  /** CR-030 loại tiền nhập: tệ / Đài tệ / nhập thẳng giá ₫ */ cur: LotCur
 }
 type MarkKey = 'title' | 'seller' | 'region' | 'model' | 'qty' | 'cny'
 type Marks = Partial<Record<MarkKey, 'ai' | 'low'>>
@@ -51,12 +52,21 @@ const findSeller = (sellers: SellerRow[], nick: string) => {
 }
 const lineId = (base: string, i: number) => (i === 0 ? base : `${base}-${i + 1}`)
 const round2 = (n: number) => Math.round(n * 100) / 100
-/** Giá ¥ hợp lệ: > 0, ≤ 100.000, tối đa 2 chữ số thập phân - trả thông báo lỗi hoặc null. */
-function cnyError(v: string): string | null {
+/** Giá / chiếc hợp lệ theo loại tiền (CR-030): ¥ / NT$ > 0, tối đa 2 chữ số thập phân; nhập thẳng ₫ là số đồng nguyên. */
+function cnyError(v: string, cur: LotCur = 'CNY'): string | null {
   const c = parseNum(v)
-  if (c == null || c <= 0 || c > 100000) return 'Nhập giá ¥ / chiếc (lớn hơn 0).'
-  if (Math.abs(c * 100 - Math.round(c * 100)) > 1e-6) return 'Giá ¥ tối đa 2 chữ số thập phân.'
+  const sym = CUR_SYM[cur]
+  if (c == null || c <= 0 || c > 99_999_999) return `Nhập giá ${sym} / chiếc (lớn hơn 0).`
+  if (cur === 'VND' && !Number.isInteger(c)) return 'Giá nhập ₫ là số đồng nguyên.'
+  if (Math.abs(c * 100 - Math.round(c * 100)) > 1e-6) return `Giá ${sym} tối đa 2 chữ số thập phân.`
   return null
+}
+/** Tỷ giá gợi ý cho loại tiền: ¥ theo gợi ý DB, NT$ theo cối Đài tệ gần nhất, ₫ = 1. */
+function rateFor(d: DbData, cur: LotCur): string {
+  if (cur === 'VND') return '1'
+  if (cur === 'CNY') return numStr(d.suggestions.last_exchange_rate)
+  const last = [...d.lots].filter((l) => l.currency === cur && l.status !== 'cancelled').sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  return last ? numStr(Number(last.exchange_rate)) : ''
 }
 /** Giá bán dự kiến: trống hoặc số đồng nguyên ≥ 0. */
 function listError(v: string): string | null {
@@ -78,7 +88,7 @@ function initDraft(lot: LotRow | undefined, d: DbData, modelId?: string | null):
     return {
       url: '', title: '', sellerNick: '', region: '', groups: [g], units: [],
       rate: numStr(d.suggestions.last_exchange_rate), feePct: numStr(Number(d.settings?.default_buying_fee_pct ?? 0)),
-      localShip: '', orderedAt: todayVn(), note: '',
+      localShip: '', orderedAt: todayVn(), note: '', cur: 'CNY',
     }
   }
   const s = lot.seller_id ? d.sellers.find((x) => x.id === lot.seller_id) : undefined
@@ -92,7 +102,7 @@ function initDraft(lot: LotRow | undefined, d: DbData, modelId?: string | null):
     title: lot.listing_title ?? '', sellerNick: s?.nickname ?? '', region: s?.region ?? '',
     groups: units.length ? [] : [newGroup()], units,
     rate: numStr(Number(lot.exchange_rate)), feePct: numStr(lotFeePct(lot)), localShip: numStr(lot.local_ship_vnd),
-    orderedAt: lot.ordered_at, note: lot.note ?? '',
+    orderedAt: lot.ordered_at, note: lot.note ?? '', cur: lotCur(lot),
   }
 }
 
@@ -265,7 +275,7 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
   }
 
   // ---- Xem trước (domain): mã sẽ tạo, giá nhập ₫ tự tính / chiếc, tiền hàng, phí mua hộ, phải trả ----
-  const rate = parseNum(draft.rate), ship = parseNum(draft.localShip)
+  const rate = draft.cur === 'VND' ? 1 : parseNum(draft.rate), ship = parseNum(draft.localShip)
   // Phí mua hộ % (CR-003): trống = 0; "2,5" / "2.5" = 2,5%; ngoài 0..100 hoặc > 2 chữ số thập phân ⇒ lỗi (null)
   const feeIn = draft.feePct.trim() ? parseNum(draft.feePct) : 0
   const feeVal = feeIn != null && isBuyingFeePct(feeIn) ? feeIn : null
@@ -289,12 +299,12 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
   let previewOk = calcOk
   for (const u of kept) {
     const c = parseNum(u.cny)
-    if (cnyError(u.cny)) { previewOk = false; continue }
+    if (cnyError(u.cny, draft.cur)) { previewOk = false; continue }
     pUnits.push({ id: u.unitId, code: u.code, modelId: u.modelId, lotId, priceCny: c!, costOverride: u.costOverride, listPrice: listVal(u.list) })
   }
   draft.groups.forEach((g, i) => {
     const c = parseNum(g.cny)
-    if (cnyError(g.cny) || !groupCodes[i].length) { previewOk = false; return }
+    if (cnyError(g.cny, draft.cur) || !groupCodes[i].length) { previewOk = false; return }
     for (const cd of groupCodes[i]) pUnits.push({ id: cd, code: cd, modelId: g.modelId, lotId, priceCny: c!, costOverride: null, listPrice: listVal(g.list) })
   })
   const N = pUnits.length
@@ -320,12 +330,12 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
     if (draft.sellerNick.trim().length > 100) e['f-seller'] = 'Nickname tối đa 100 ký tự.'
     if (draft.region.length > 100) e['f-region'] = 'Khu vực tối đa 100 ký tự.'
     for (const u of kept) {
-      const ce = cnyError(u.cny), le = listError(u.list)
+      const ce = cnyError(u.cny, draft.cur), le = listError(u.list)
       if (ce) e[`f-u-cny-${u.code}`] = ce
       if (le) e[`f-u-list-${u.code}`] = le
     }
     draft.groups.forEach((g, i) => {
-      const q = parseNum(g.qty), ce = cnyError(g.cny), le = listError(g.list)
+      const q = parseNum(g.qty), ce = cnyError(g.cny, draft.cur), le = listError(g.list)
       if (!g.modelId) e[lineId('f-model', i)] = 'Chọn model.'
       if (q == null || !Number.isInteger(q) || q < 1 || q > MAX_LOT_UNITS) e[lineId('f-qty', i)] = 'Số lượng là số nguyên từ 1 đến 1.000.'
       if (ce) e[lineId('f-cny', i)] = ce
@@ -334,7 +344,7 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
     if (items === 0) e['f-groups'] = 'Lô cần ít nhất 1 chiếc - bấm "Thêm nhóm chiếc".'
     else if (items > MAX_GROUP_ITEMS) e['f-groups'] = `Tối đa ${MAX_GROUP_ITEMS} dòng mỗi lần lưu (mỗi chiếc cũ + mỗi nhóm mới là 1 dòng) - bớt nhóm hoặc gộp nhóm cùng model, cùng giá.`
     else if (kept.length + draft.groups.reduce((a, g) => a + (parseNum(g.qty) ?? 0), 0) > MAX_LOT_UNITS) e['f-groups'] = 'Tối đa 1.000 chiếc mỗi lần nhập.'
-    if (rate == null || rate <= 0 || rate >= 1e8) e['f-rate'] = 'Nhập tỷ giá ₫/¥ (lớn hơn 0).'
+    if (draft.cur !== 'VND' && (rate == null || rate <= 0 || rate >= 1e8)) e['f-rate'] = `Nhập tỷ giá ₫/${CUR_SYM[draft.cur]} (lớn hơn 0).`
     if (feeVal == null) e['f-fee'] = 'Phí mua hộ là số % từ 0 đến 100 (vd. 3 hoặc 2,5), tối đa 2 chữ số thập phân.'
     if (draft.localShip.trim() && shipVal == null) e['f-ship'] = 'Phí ship là số đồng nguyên ≥ 0, hoặc để trống.'
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.orderedAt)) e['f-date'] = 'Chọn ngày đặt.'
@@ -382,6 +392,11 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
         ...draft.groups.map((g) => ({ model_id: g.modelId, qty: parseNum(g.qty), price_cny: round2(parseNum(g.cny)!), list_price_vnd: listVal(g.list) })),
       ]
       const r = await call<SaveResult>('save_lot', { p_lot_id: lot?.id ?? null, p_lot, p_groups, p_expected_version: lot ? version : null })
+      // CR-030 loại tiền: cột ghi thẳng (grant update currency), không qua save_lot
+      if (draft.cur !== lotCur(lot)) {
+        const { error: ce } = await supabase.from('lots').update({ currency: draft.cur }).eq('id', r.lot_id)
+        if (ce) throw new Error(ce.message)
+      }
       // Người bán cũ chưa có khu vực ⇒ ghi bổ sung (bảng sellers được ghi trực tiếp).
       if (existing && !existing.region && region) await supabase.from('sellers').update({ region }).eq('id', existing.id)
       const made = (r.created_units ?? []).map((u) => u.code)
@@ -465,8 +480,8 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
             </div>
             {!u.removed && (
               <>
-                <label className="f"><span className="flab">Giá ¥</span>
-                  <MoneyInput className="input money" id={`f-u-cny-${u.code}`} decimals={2} value={u.cny} onValue={(v) => setUnit(u.unitId, { cny: v })} />
+                <label className="f"><span className="flab">Giá {CUR_SYM[draft.cur]}</span>
+                  <MoneyInput className="input money" id={`f-u-cny-${u.code}`} decimals={draft.cur === 'VND' ? 0 : 2} value={u.cny} onValue={(v) => setUnit(u.unitId, { cny: v })} />
                   <span className="hint">{u.costOverride != null ? <>Giá nhập ₫ sửa tay {vnd(u.costOverride)}</> : <>Giá nhập ₫ ≈ {costText(parseNum(u.cny))}</>}</span>
                   {err(`f-u-cny-${u.code}`)}
                 </label>
@@ -507,8 +522,8 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
               {err(lineId('f-model', i))}
             </label>
             <div className="two">
-              <label className="f"><span className="lrow">Giá web ¥ <span className="req">*</span> {i === 0 && flag('cny')}</span>
-                <MoneyInput className={i === 0 ? cls('cny', 'money') : 'input money'} id={lineId('f-cny', i)} decimals={2} value={g.cny}
+              <label className="f"><span className="lrow">{draft.cur === 'VND' ? 'Giá nhập ₫' : `Giá web ${CUR_SYM[draft.cur]}`} <span className="req">*</span> {i === 0 && flag('cny')}</span>
+                <MoneyInput className={i === 0 ? cls('cny', 'money') : 'input money'} id={lineId('f-cny', i)} decimals={draft.cur === 'VND' ? 0 : 2} value={g.cny}
                   onValue={(v) => setGroup(i, { cny: v })} />
                 {err(lineId('f-cny', i))}
               </label>
@@ -572,15 +587,33 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
           {err('f-region')}
         </label>
 
+        <div className="f full">
+          <span className="small muted" id="f-cur-l">Nhập bằng</span>
+          <div className="seg" id="f-cur" role="group" aria-labelledby="f-cur-l" style={{ justifyContent: 'flex-start' }}>
+            {(['CNY', 'TWD', 'VND'] as const).map((c) => (
+              <button key={c} type="button" aria-pressed={draft.cur === c}
+                onClick={() => {
+                  // Nhập thẳng ₫ ⇒ phí mua hộ 0 (đổi lại được); quay về ¥ / NT$ ⇒ phí mặc định trong Cài đặt
+                  const defFee = numStr(Number(d.settings?.default_buying_fee_pct ?? 0))
+                  setDraft((p) => (c === p.cur ? p : { ...p, cur: c, rate: rateFor(d, c), feePct: c === 'VND' ? '0' : p.cur === 'VND' ? defFee : p.feePct }))
+                  clearErr('f-rate')
+                }}>{CUR_LABEL[c]}</button>
+            ))}
+          </div>
+          <span className="hint">{draft.cur === 'VND' ? 'Ghi thẳng giá nhập ₫ mỗi chiếc - không cần tỷ giá.' : draft.cur === 'TWD' ? 'Giá Đài tệ × tỷ giá ₫/NT$.' : 'Giá tệ × tỷ giá ₫/¥.'}</span>
+        </div>
+
         {unitsBlock}
         {groupsBlock}
 
         <div className="stack">
           <div className="two">
-            <label className="f"><span className="flab">Tỷ giá ₫/¥ <span className="req">*</span></span>
-              <MoneyInput className="input money" id="f-rate" decimals={2} value={draft.rate} onValue={(v) => set('rate', v)} />
-              {err('f-rate')}
-            </label>
+            {draft.cur !== 'VND' ? (
+              <label className="f"><span className="flab">Tỷ giá ₫/{CUR_SYM[draft.cur]} <span className="req">*</span></span>
+                <MoneyInput className="input money" id="f-rate" decimals={2} value={draft.rate} onValue={(v) => set('rate', v)} />
+                {err('f-rate')}
+              </label>
+            ) : <span />}
             <label className="f"><span className="flab">Phí mua hộ %</span>
               <input className="input money" id="f-fee" inputMode="decimal" value={draft.feePct} placeholder="0" onChange={(e) => set('feePct', e.target.value)} />
               {err('f-fee')}
@@ -588,7 +621,7 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
           </div>
           {/* Gợi ý dưới cả hàng để 2 ô thẳng hàng (audit U6) */}
           <p className="hint two-hint">
-            {d.suggestions.last_exchange_rate != null ? 'Tỷ giá gợi ý theo cối nhập gần nhất' : 'Chưa có cối trước để gợi ý tỷ giá'}, phí mua hộ tính trên tiền hàng
+            {draft.cur === 'VND' ? 'Nhập thẳng giá ₫' : draft.rate ? 'Tỷ giá gợi ý theo cối cùng loại tiền nhập gần nhất' : 'Chưa có cối trước để gợi ý tỷ giá'}, phí mua hộ tính trên tiền hàng
             {editing ? ' (khoá khi cối đã về Kho Lumi)' : ` (mặc định ${pct(Number(d.settings?.default_buying_fee_pct ?? 0))} trong Cài đặt)`}
           </p>
         </div>
@@ -624,7 +657,7 @@ function LotForm({ lot }: { lot: LotRow | undefined }) {
               <input type="checkbox" className="switch" id="f-paid" checked={paidNow} onChange={(e) => setPaidNow(e.target.checked)} />
             </label>
           )}
-          <div className="formula">Giá nhập ₫ = giá ¥ × tỷ giá × (1 + phí {feeVal != null ? pct(feeVal) : '%'}) + ship TQ → VN (tất toán sau) + ship kho VN → Lumi, mã cối do app cấp khi lưu</div>
+          <div className="formula">Giá nhập ₫ = {draft.cur === 'VND' ? 'giá nhập' : `giá ${CUR_SYM[draft.cur]} × tỷ giá`} × (1 + phí {feeVal != null ? pct(feeVal) : '%'}) + ship TQ → VN (tất toán sau) + ship kho VN → Lumi, mã cối do app cấp khi lưu</div>
         </div>
       </div>
     </Shell>

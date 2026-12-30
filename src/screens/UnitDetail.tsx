@@ -6,10 +6,10 @@ import { Shell } from '../ui/Shell.tsx'
 import { Sheet, useToast } from '../ui/feedback.tsx'
 import { Gpic, Icon } from '../ui/icons.tsx'
 import { CONDITION_LABEL, CONDITION_ORDER, ConditionChip, ORDER_LABEL, UnitChip } from '../ui/status.tsx'
-import { cny, dmy, parseNum, pct, vnd } from '../ui/format.ts'
+import { dmy, parseNum, pct, vnd } from '../ui/format.ts'
 import { CostCell, Profit, OrderRow, agingCls, atBar, daysSince, holderCode, thresholds, unitProfit } from './overview/common.tsx'
 import { roundVnd } from '../domain/index.ts'
-import { isOpen, LOT_SHORT, nextStatus, revertLabel } from './lots/common.tsx'
+import { isOpen, LOT_SHORT, lotCur, nextStatus, priceRate, revertLabel } from './lots/common.tsx'
 import { useLotFlow } from './lots/LotFlow.tsx'
 import { PayLotButton, RefundLotButton } from './lots/PayLot.tsx'
 import { goofishHref, Screenshot } from './LotDetail.tsx'
@@ -109,7 +109,7 @@ function UnitView({ u }: { u: UnitViewRow }) {
 
           <p className="section-title">Tiền</p>
           <div className="calc">
-            <div className="ln"><span>Giá web, {cny(Number(u.price_cny))} × {Number(u.exchange_rate).toLocaleString('vi-VN')}</span><span>{vnd(roundVnd(Number(u.price_cny) * Number(u.exchange_rate)))}</span></div>
+            <div className="ln"><span>{lotCur(lot) === 'VND' ? 'Giá nhập' : `Giá web, ${priceRate(lotCur(lot), Number(u.price_cny), Number(u.exchange_rate))}`}</span><span>{vnd(roundVnd(Number(u.price_cny) * Number(u.exchange_rate)))}</span></div>
             <div className="ln"><span>Phí mua hộ {pct(feePct)}</span><span>{vnd(roundVnd(Number(u.price_cny) * Number(u.exchange_rate) * feePct / 100))}</span></div>
             <button type="button" className="ln edit" id="u-cnship" disabled={!lot || lot.status === 'cancelled'} onClick={() => lot && flow.cnShip(lot)}>
               <span>Ship TQ → VN{single ? '' : ` (${qty} chiếc, chia đều)`}</span><span>{ls?.ship_per_unit_vnd != null ? vnd(ls.ship_per_unit_vnd) : <span className="muted">chưa tất toán</span>} ✎</span>

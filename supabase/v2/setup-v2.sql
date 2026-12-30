@@ -150,6 +150,8 @@ commit;
 --   lấy công thức của gói (trống ⇒ công thức chung).
 -- Gộp thêm CR-029 (023_kindle_recipe_toggle.sql): kindle_config.show_recipe (ẩn / hiện công thức trên Kindle, mặc định ẩn),
 --   kindle_app_set_recipe, kindle_snapshot.show_recipe.
+-- Gộp thêm CR-030 (024_lot_currency.sql): lots.currency (CNY / TWD / VND - nhập thẳng giá ₫), gợi ý tỷ giá và Kindle chỉ
+--   tính cối nhập bằng tệ.
 -- Gộp thêm CR-002 (CR file §6): bảng public.notes (tab Ghi chú) — client ghi trực tiếp, RLS theo user, có realtime.
 -- Gộp thêm CR-003 (CR file §7, v0.3): phí mua hộ % — settings.default_buying_fee_pct, lots.buying_fee_pct (cột cuối
 --   bảng, để cài mới = v2 + 002_buying_fee.sql). DB đang chạy v2 có dữ liệu: chạy 002_buying_fee.sql (cộng thêm).
@@ -954,6 +956,7 @@ create view public.v_suggestions with (security_invoker = true) as
 select st.user_id,
        (select l.exchange_rate from public.lots l
          where l.user_id = st.user_id and l.status <> 'cancelled'
+           and coalesce(to_jsonb(l) ->> 'currency', 'CNY') = 'CNY'   -- CR-030: tỷ giá ₫/¥ chỉ theo cối nhập bằng tệ
          order by l.created_at desc limit 1) as last_exchange_rate,
        (select round(l.ship_fee_vnd::numeric / nullif((select count(*) from public.units u where u.lot_id = l.id), 0))::bigint
           from public.lots l
@@ -2890,11 +2893,13 @@ begin
                      (array_agg(u.price_cny order by u.ordered_at desc nulls last, u.created_at desc))[2] as prev_cny
                 from public.v_units u
                where u.user_id = v_uid and u.price_cny is not null and u.status <> 'cancelled'
+                 and exists (select 1 from public.lots gl where gl.id = u.lot_id and gl.currency = 'CNY')   -- CR-030 chỉ giá ¥
                group by u.model_id) g),
     'fx', (
       select jsonb_build_object('cny_vnd', l.exchange_rate, 'at', l.ordered_at)
         from public.lots l
        where l.user_id = v_uid and l.exchange_rate is not null and l.status <> 'cancelled'
+         and l.currency = 'CNY'   -- CR-030
        order by l.ordered_at desc nulls last, l.created_at desc
        limit 1),
     -- CR-017: thông tin hạt lấy từ gói đang pha (bag_id) - cùng khoá như cũ để Kindle cũ vẫn vẽ đúng; thêm finished_at của gói,
@@ -3334,5 +3339,10 @@ begin
 end $$;
 revoke execute on function public.kindle_app_set_recipe(boolean) from public, anon;
 grant execute on function public.kindle_app_set_recipe(boolean) to authenticated;
+
+-- CR-030: cối nhập bằng tệ (¥, mặc định), Đài tệ (NT$) hoặc nhập thẳng giá ₫ (tỷ giá 1). units.price_cny giữ tên cũ nhưng là
+-- giá theo loại tiền của cối; tỷ giá = ₫ / 1 đơn vị tiền đó. Gợi ý tỷ giá, Kindle (tỷ giá ¥, giá Goofish) chỉ tính cối nhập bằng tệ.
+alter table public.lots add column if not exists currency text not null default 'CNY' check (currency in ('CNY','TWD','VND'));
+grant update (currency) on public.lots to authenticated;
 
 commit;
