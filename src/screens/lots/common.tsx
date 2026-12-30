@@ -50,6 +50,20 @@ export function UnitCounts({ sum }: { sum: LotSummaryRow | undefined }) {
 }
 
 export const isOpen = (s: LotStatusDb) => s !== 'received' && s !== 'cancelled'
+
+/** CR-030 loại tiền nhập cối: tệ (¥, mặc định), Đài tệ (NT$), nhập thẳng giá ₫. */
+export type LotCur = 'CNY' | 'TWD' | 'VND'
+export const CUR_SYM: Record<LotCur, string> = { CNY: '¥', TWD: 'NT$', VND: '₫' }
+export const CUR_LABEL: Record<LotCur, string> = { CNY: 'Tệ ¥', TWD: 'Đài tệ NT$', VND: 'Nhập thẳng ₫' }
+export const lotCur = (l?: { currency?: string | null } | null): LotCur => (l?.currency === 'TWD' || l?.currency === 'VND' ? l.currency : 'CNY')
+/** Giá theo loại tiền của cối: ¥1.000 / NT$20.000 / 4.500.000 ₫. */
+export function priceIn(cur: LotCur, n: number): string {
+  return cur === 'VND' ? vnd(n) : cur === 'TWD' ? `NT$${n.toLocaleString('vi-VN')}` : cny(n)
+}
+/** "¥1.000 × 3.600"; nhập thẳng ₫ chỉ "4.500.000 ₫" (tỷ giá 1). */
+export function priceRate(cur: LotCur, n: number, rate: number): string {
+  return cur === 'VND' ? vnd(n) : `${priceIn(cur, n)} × ${rate.toLocaleString('vi-VN')}`
+}
 /** Bước kế tiếp trong luồng (null nếu đã nhận / huỷ). */
 export function nextStatus(s: LotStatusDb): LotStatusDb | null {
   const i = LOT_FLOW.indexOf(s)
@@ -101,7 +115,7 @@ export function LotCard({ d, l, withActs, busy, onNext }: {
       <span className="t">{d.lotCode[l.id]}, {modelsText(d, sum)}</span>
       <span className="s">{s?.nickname ?? 'Chưa rõ người bán'}, {l.status === 'received' ? `nhận ${dmy(l.received_at)}` : `đặt ${dmy(l.ordered_at)}, ${daysOpen(l) ?? 0} ngày`}</span>
       <span className="m">
-        <span>{l.status === 'received' && sum?.ship_per_unit_vnd != null ? `ship ${tr(sum.ship_per_unit_vnd)}/chiếc` : cny(Number(sum?.total_cny ?? 0))}</span>
+        <span>{l.status === 'received' && sum?.ship_per_unit_vnd != null ? `ship ${tr(sum.ship_per_unit_vnd)}/chiếc` : priceIn(lotCur(l), Number(sum?.total_cny ?? 0))}</span>
         <span>{tr(sum?.payable_vnd ?? 0)}</span>
       </span>
       <UnitCounts sum={sum} />

@@ -249,7 +249,9 @@ export default function Home() {
 
   // ---------- CR-008: Giá Goofish theo model - giá ¥ các lần mua (lần mới nhất so với lần trước, thấp / cao nhất)
   const priceRows = d.models.map((m) => {
-    const buys = d.unitView.filter((u) => u.model_id === m.id && u.status !== 'cancelled')
+    // CR-030: chỉ cối nhập bằng tệ (giá Goofish ¥)
+    const buys = d.unitView.filter((u) => u.model_id === m.id && u.status !== 'cancelled'
+      && (d.lots.find((l) => l.id === u.lot_id)?.currency ?? 'CNY') === 'CNY')
       .sort((a, b) => a.ordered_at.localeCompare(b.ordered_at) || a.code.localeCompare(b.code))
     const ps = buys.map((u) => Number(u.price_cny))
     return { m, n: ps.length, last: ps[ps.length - 1], before: ps.length > 1 ? ps[ps.length - 2] : null, lo: Math.min(...ps), hi: Math.max(...ps), when: buys[buys.length - 1]?.ordered_at }

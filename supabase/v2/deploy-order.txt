@@ -23,3 +23,4 @@
 021_kindle_bags_claude.sql
 022_bag_recipe.sql
 023_kindle_recipe_toggle.sql
+024_lot_currency.sql

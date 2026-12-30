@@ -9,9 +9,9 @@ import type { LotRow, UnitConditionDb, UnitViewRow } from '../../data/types.ts'
 import { Sheet, useToast } from '../../ui/feedback.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { CONDITION_LABEL, CONDITION_ORDER, LOT_LABEL } from '../../ui/status.tsx'
-import { cny, dmy, parseNum, pct, todayVn, tr, vnd } from '../../ui/format.ts'
+import { dmy, parseNum, pct, todayVn, tr, vnd } from '../../ui/format.ts'
 import { autoUnitCost } from '../../domain/index.ts'
-import { codesText, lotFeePct, nextStatus, unitsOfLot } from './common.tsx'
+import { codesText, lotCur, lotFeePct, nextStatus, priceIn, unitsOfLot } from './common.tsx'
 import { errText, RpcError, useRpcDetail } from './rpc.ts'
 import { MoneyInput } from '../../ui/MoneyInput.tsx'
 import { lotName } from '../overview/common.tsx'
@@ -49,7 +49,7 @@ function CostPreview({ units, l, local }: { units: UnitViewRow[]; l: LotRow; loc
   for (const u of units) {
     if (u.cost_is_overridden) continue
     const k = `${u.model_id}|${Number(u.price_cny)}`
-    const g = groups.get(k) ?? { label: `${u.model_name} @ ${cny(Number(u.price_cny))}`, codes: [], cost: autoUnitCost({ priceCny: Number(u.price_cny) }, { rate, shipFee: l.ship_fee_vnd, localShip: local, buyingFeePct: feePct }, units.length) }
+    const g = groups.get(k) ?? { label: `${u.model_name} @ ${priceIn(lotCur(l), Number(u.price_cny))}`, codes: [], cost: autoUnitCost({ priceCny: Number(u.price_cny) }, { rate, shipFee: l.ship_fee_vnd, localShip: local, buyingFeePct: feePct }, units.length) }
     g.codes.push(u.code)
     groups.set(k, g)
   }
